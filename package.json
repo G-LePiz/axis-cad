@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "@mlightcad/libredwg-web": "^0.10.4",
+    "@mlightcad/shx-parser": "1.4.6",
+    "@node-projects/acad-ts": "^3.11.0",
+    "esbuild": "^0.28.2",
+    "openskp": "1.11.0",
+    "pretendard": "1.3.9",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "wabt": "1.0.37"
+  }
+}

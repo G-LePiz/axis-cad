@@ -1,0 +1,244 @@
+import {stagedScene} from './direct.js'
+import {modelTools} from './tools.js'
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js'
+const el=id=>document.getElementById(id)
+const dialog=el('space3d'),host=el('scene3'),status=el('s3Status'),bar=el('s3Bar')
+const retry=status.querySelector('button')
+let cleanup=()=>{}
+function release(model){
+ const geometries=new Set(),materials=new Set(),textures=new Set()
+ model?.traverse(o=>{
+ if(o.geometry)geometries.add(o.geometry)
+ for(const m of [].concat(o.material||[]))materials.add(m)
+ })
+ for(const m of materials){
+ for(const v of Object.values(m))if(v?.isTexture)textures.add(v)
+ m.dispose()
+ }
+ for(const t of textures){t.source?.data?.close?.();t.dispose()}
+ for(const g of geometries)g.dispose()
+}
+async function historyKey(file){
+ try{
+ const part=65536
+ const bytes=file.size<=4194304?await file.arrayBuffer():await new Blob([0,.25,.5,.75,1].map(v=>{
+ const start=Math.floor((file.size-part)*v)
+ return file.slice(start,start+part)
+ })).arrayBuffer()
+ const id=await window.fileKey(bytes)
+ return id?'axis.3d.'+file.size+'.'+id:''
+ }catch{return ''}
+}
+function open(file,textures=true){
+ cleanup()
+ const key=historyKey(file)
+ const started=performance.now()
+ const diag=['AXIS CAD 0.27.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ let version='확인 중',outcome='처리 중'
+ file.slice(0,128).arrayBuffer().then(b=>{
+ const h=new TextDecoder('utf-16le').decode(b)
+ version=h.match(/\{[0-9.]+\}/)?.[0]||'버전 정보 없음'
+ }).catch(()=>{version='헤더 확인 실패'})
+ const elapsed=()=>Math.round(performance.now()-started)+' ms'
+ el('s3Report').onclick=()=>window.saveBytes('txt',new TextEncoder().encode([...diag,version,outcome,tools?.report()||''].join('\n')))
+ el('s3Info').textContent=''
+ let tools,live=true,worker,model,renderer,controls,resize,url,frame=0,timer
+ const stopWorker=()=>{clearTimeout(timer);worker?.terminate();worker=null;if(url)URL.revokeObjectURL(url);url=null}
+ cleanup=()=>{
+ live=false;stopWorker();cancelAnimationFrame(frame);resize?.disconnect();tools?.dispose();controls?.dispose()
+ release(model)
+ if(renderer){renderer.domElement.remove();renderer.dispose();renderer.forceContextLoss()}
+ retry.onclick=null;bar.onclick=null;cleanup=()=>{}
+ }
+ const stage=text=>{status.querySelector('span').textContent=text;if(diag.length<600)diag.push(elapsed()+' · '+text)}
+ const fail=msg=>{
+ if(!live)return
+ outcome=msg
+ cleanup()
+ bar.hidden=true;status.hidden=false;stage(msg)
+ status.querySelector('progress').hidden=true
+ retry.hidden=!textures||!file.name.toLowerCase().endsWith('.skp')
+ retry.onclick=()=>open(file,false)
+ }
+ if(!dialog.open)dialog.show()
+ document.body.classList.remove('paired');el('s3Split').textContent='분할'
+ el('s3Split').onclick=()=>{const on=document.body.classList.toggle('paired');el('s3Split').textContent=on?'단독':'분할'}
+ dialog.querySelector('.modelName').textContent=file.name
+ bar.hidden=true;status.hidden=false;retry.hidden=true
+ status.querySelector('progress').hidden=false
+ stage('기기에서 모델 읽는 중')
+ const wire=bar.querySelector('[data-mode=wire]')
+ wire.setAttribute('aria-pressed','false')
+ const available=window.Device?.drawingHeadroom?.()??null
+ const tight=available!==null&&available<1024
+ const large=file.size>64*1024*1024
+ if(large&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
+ if((file.size>256*1048576||tight&&large)&&/\.skp$/i.test(file.name)){textures=false;stage('대형 SKP · 자동 경량 보기')}
+ else if(large&&textures&&/\.skp$/i.test(file.name))textures=!confirm('재질 이미지를 생략하고 가볍게 열까요? 취소하면 이미지까지 읽습니다.')
+ diag.push(textures?'기본 보기':'재질 이미지 생략')
+ try{
+ url=URL.createObjectURL(new Blob([el('reader3').textContent],{type:'text/javascript'}))
+ worker=new Worker(url)
+ worker.onerror=e=>{e.preventDefault();fail('3D 판독기를 실행하지 못했습니다.')}
+ const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>fail('모델 처리 시간이 초과됐습니다. 더 작은 사본으로 시도하세요.'),large?360000:180000)}
+ watch()
+ worker.onmessage=async({data})=>{
+ if(!live)return
+ if(data.stage){watch();stage(data.stage);return}
+ stopWorker()
+ if(data.error){fail(data.error);return}
+ stage('3D 화면 구성 중')
+ try{
+ const manager=new T.LoadingManager()
+ manager.setURLModifier(s=>{if(!s.startsWith('blob:'))throw Error('external URI');return s})
+ let missingImage=false
+ manager.onError=()=>{missingImage=true}
+ const result=data.direct?{scene:await stagedScene(T,data.direct,t=>{if(live)stage(t);return live})}:await new GLTFLoader(manager).parseAsync(data.result,'')
+ if(!live){release(result.scene);return}
+ const storage=await key
+ if(!live){release(result.scene);return}
+ model=result.scene
+ const bounds=new T.Box3().setFromObject(model),center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
+ if(bounds.isEmpty()||!Number.isFinite(size.length())||!size.length())return fail('표시할 수 있는 면이 없습니다.')
+ const scene=new T.Scene()
+ model.position.sub(center);scene.add(model)
+ scene.add(new T.HemisphereLight(0xffffff,0xb1c2d8,1.95))
+ const sun=new T.DirectionalLight(0xfff6df,2.05)
+ sun.position.set(-3,7,4);scene.add(sun)
+ let triangles=0
+ model.traverse(m=>{if(m.isMesh)triangles+=((m.geometry.index||m.geometry.attributes.position).count/3)*(m.isInstancedMesh?m.count:1)})
+ const radius=size.length()/2
+ let camera=new T.OrthographicCamera(-1,1,1,-1,radius/10000,30*radius)
+ const canvas=document.createElement('canvas'),context=canvas.getContext('webgl2',{alpha:true,antialias:!tight})
+ if(!context)return fail('이 기기에서는 WebGL 2를 사용할 수 없습니다. Android WebView를 확인하세요.')
+ renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:!tight})
+ canvas.addEventListener('webglcontextlost',()=>fail('그래픽 메모리가 부족합니다. 모델을 다시 열어 주세요.'))
+ host.append(canvas)
+ controls=new OrbitControls(camera,canvas)
+ controls.minZoom=.08;controls.maxZoom=500;controls.screenSpacePanning=true
+ const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){renderer.render(scene,camera);tools?.update()}})}
+ controls.addEventListener('change',draw)
+ const ortho=camera
+ const perspective=new T.PerspectiveCamera(60,1,Math.min(.025,radius/1000),radius*40+10)
+ const switchTo=cam=>{
+ camera=cam;controls.object=cam;controls.minDistance=.02;controls.maxDistance=radius*20+10
+ controls.update();draw()
+ }
+ let walking=false,look=null,collision=true
+ const leave=()=>{walking=false;look=null;controls.enabled=true}
+ canvas.addEventListener('pointerdown',e=>{
+ if(!walking||!e.isPrimary)return
+ look={id:e.pointerId,x:e.clientX,y:e.clientY}
+ canvas.setPointerCapture(e.pointerId)
+ })
+ canvas.addEventListener('lostpointercapture',()=>look=null)
+ canvas.addEventListener('pointermove',e=>{
+ if(!walking||look?.id!==e.pointerId)return
+ const dir=controls.target.clone().sub(camera.position),s=new T.Spherical().setFromVector3(dir)
+ s.theta-=(e.clientX-look.x)*.006;s.phi=T.MathUtils.clamp(s.phi+(e.clientY-look.y)*.006,.08,Math.PI-.08)
+ look.x=e.clientX;look.y=e.clientY
+ controls.target.copy(camera.position).add(dir.setFromSpherical(s))
+ camera.lookAt(controls.target);draw()
+ })
+ const navigate=(action,point)=>{
+ if(action==='collision'){collision=point;return}
+ if(action==='orbit'){leave();return}
+ if(['page','recall','home','perspective'].includes(action))leave()
+ if(action==='page'){
+ const vector=([x,y,z])=>new T.Vector3(x,z,-y)
+ const pos=vector(point.eye).multiplyScalar(.0254).sub(center),target=vector(point.target).multiplyScalar(.0254).sub(center)
+ if(!(pos.distanceTo(target)>1e-6))return
+ const cam=point.parallel?ortho:perspective
+ cam.position.copy(pos);cam.far=Math.max(cam.far,pos.length()+radius*3)
+ cam.up.set(0,1,0)
+ if(point.up&&vector(point.up).lengthSq()>0)cam.up.copy(vector(point.up).normalize())
+ cam.zoom=point.parallel&&point.orthoHeight>0?2*ortho.top/(point.orthoHeight*.0254):1
+ if(!point.parallel)cam.fov=T.MathUtils.clamp(point.fov||35,5,145)
+ cam.updateProjectionMatrix();controls.target.copy(target);switchTo(cam);return
+ }
+ if(action==='remember')return {perspective:camera===perspective,pos:camera.position.clone(),target:controls.target.clone(),zoom:camera.zoom,up:camera.up.clone(),fov:camera.fov}
+ if(action==='recall'){
+ const cam=point.perspective?perspective:ortho
+ cam.up.copy(point.up||new T.Vector3(0,1,0));if(point.fov)cam.fov=point.fov
+ cam.position.copy(point.pos);cam.far=Math.max(cam.far,cam.position.length()+radius*3);cam.zoom=point.zoom;cam.updateProjectionMatrix()
+ controls.target.copy(point.target);switchTo(cam);return
+ }
+ if(action==='home'){fit(iso.clone());return}
+ if(action==='eye'){
+ walking=true;controls.enabled=false
+ perspective.up.set(0,1,0);perspective.fov=65;perspective.zoom=1;perspective.updateProjectionMatrix()
+ perspective.position.copy(point).add(new T.Vector3(0,1.6,0))
+ controls.target.copy(perspective.position).add(new T.Vector3(0,0,-1))
+ switchTo(perspective)
+ }else if(action==='perspective'){
+ if(camera===perspective){fit(iso.clone());return}
+ perspective.up.set(0,1,0);perspective.fov=60;perspective.zoom=1;perspective.updateProjectionMatrix()
+ const dir=camera.position.clone().sub(controls.target).normalize()
+ const dist=ortho.top/ortho.zoom/Math.tan(Math.PI/6)
+ perspective.position.copy(controls.target).addScaledVector(dir,dist)
+ switchTo(perspective)
+ }else{
+ if(camera!==perspective)navigate('perspective')
+ const dir=controls.target.clone().sub(camera.position)
+ if(action==='left'||action==='right'){
+ dir.applyAxisAngle(new T.Vector3(0,1,0),action==='left'?Math.PI/8:-Math.PI/8)
+ controls.target.copy(camera.position).add(dir)
+ }else{
+ dir.y=0;dir.normalize().multiplyScalar(action==='forward'?.5:-.5)
+ if(collision&&walking&&tools?.blocked(camera.position,dir))return
+ camera.position.add(dir);controls.target.add(dir)
+ }
+ controls.update();draw()
+ }
+ }
+ const fit=dir=>{
+ leave();ortho.up.set(0,1,0)
+ const previous=camera.position.clone().sub(controls.target)
+ camera=ortho;controls.object=ortho
+ const target=dir||previous
+ camera.position.copy(target.normalize().multiplyScalar(radius*6))
+ controls.target.set(0,0,0);camera.zoom=1;controls.update()
+ camera.updateMatrixWorld()
+ const b=bounds.clone().translate(center.clone().negate()).applyMatrix4(camera.matrixWorldInverse)
+ const w=b.max.x-b.min.x,h=b.max.y-b.min.y
+ camera.zoom=.91*Math.min(2*camera.right/(w||1e-9),2*camera.top/(h||1e-9))
+ camera.updateProjectionMatrix();controls.update();draw()
+ }
+ const iso=new T.Vector3(1,1,1)
+ let first=true
+ function layout(){
+ const w=host.clientWidth,h=host.clientHeight
+ if(!w||!h)return
+ renderer.setPixelRatio(Math.min(2,devicePixelRatio,Math.sqrt((tight?1500000:large||triangles>500000?2500000:5000000)/(w*h))))
+ renderer.setSize(w,h,false)
+ const half=radius*Math.max(1,h/w)
+ ortho.top=half;ortho.bottom=-half;ortho.right=half*w/h;ortho.left=-ortho.right
+ ortho.updateProjectionMatrix();perspective.aspect=w/h;perspective.updateProjectionMatrix()
+ if(first){first=false;fit(iso.clone())}else draw()
+ }
+ resize=new ResizeObserver(layout);resize.observe(host)
+ const dirs={top:[0,1,0.000001],front:[0,0,1],side:[1,0,0],iso:[1,1,1]}
+ bar.onclick=e=>{
+ const mode=e.target.dataset.mode
+ if(!mode)return
+ if(mode==='wire'){
+ const enabled=wire.getAttribute('aria-pressed')!=='true'
+ wire.setAttribute('aria-pressed',String(enabled))
+ model.traverse(m=>{if(m.isMesh)for(const a of [].concat(m.material))a.wireframe=enabled});draw()
+ }else fit(dirs[mode]?new T.Vector3(...dirs[mode]):null)
+ }
+ el('s3Info').textContent='삼각형 '+Math.round(triangles).toLocaleString()+'개 · '+[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'+(data.missing?' · 일부 객체 누락':'')+(missingImage?' · 이미지 일부 누락':'')+(!textures?' · 경량 보기':'')
+ outcome=elapsed()+' · 모델 구성 완료 · '+el('s3Info').textContent
+ tools=modelTools({model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
+ status.hidden=true;bar.hidden=false;layout()
+ }catch(e){console.error(e);fail('3D 화면을 만들지 못했습니다. 모델 형식 또는 메모리를 확인하세요.')}
+ }
+ if(available!==null)diag.push('시스템 여유 '+available+' MiB')
+ worker.postMessage({file,textures,available})
+ }catch(e){fail('기기에서 3D 판독기를 시작할 수 없습니다.')}
+}
+el('s3Close').onclick=()=>dialog.close()
+dialog.addEventListener('close',()=>{document.body.classList.remove('paired');el('s3Split').textContent='분할';cleanup();el('s3Report').onclick=null;retry.onclick=null})
+window.axisOpen3D=open

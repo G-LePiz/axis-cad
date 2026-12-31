@@ -1,0 +1,489 @@
+const add=([a,b],[x,y])=>[a+x,b+y],sub=(a,b)=>add(a,mul(b,-1)),mul=([a,b],s)=>[a*s,b*s],dist=(a,b)=>Math.hypot(...sub(a,b)),angle=([x,y])=>Math.atan2(y,x),polar=(r,a)=>[r*Math.cos(a),r*Math.sin(a)],rot=(v,a)=>polar(Math.hypot(...v),angle(v)+a),cross=([a,b],[x,y])=>a*y-b*x,fmt=n=>Number(n.toFixed(5))
+let rows=[],hidden=new Set(),layer='0',past=[],future=[],mode='이동',pts=[],sel=-1,k=1,x=0,y=0,W=0,H=0,dirty=false,label='',g=c.getContext('2d'),touches=new Map()
+const screen=([a,b])=>[x+a*k,y-b*k],world=([a,b])=>[(a-x)/k,(y-b)/k]
+const say=s=>msg.textContent=s
+function anchors(o){
+ if(o.q)return [o.p,o.q,mul(add(o.p,o.q),.5)]
+ if(o.r)return [o.p,...[0,1,2,3].map(i=>add(o.p,polar(o.r,i*Math.PI/2)))]
+ return [o.p]
+}
+function draw(){
+ let start=performance.now();telemetry.submitted=0
+ const moving=touches.size&&['pan','multi'].includes(gesture?.kind)
+ const settled=!!(motionPad||c.style.transform)
+ if(moving)telemetry.motionFull=(telemetry.motionFull||0)+1
+ try{drawScene()}finally{telemetry.vectorAt=performance.now();telemetry.drawMs=performance.now()-start;telemetry.maxDraw=Math.max(telemetry.maxDraw||0,telemetry.drawMs)
+ if(moving)telemetry.moveMax=Math.max(telemetry.moveMax||0,telemetry.drawMs)
+ else if(settled)telemetry.settleMax=Math.max(telemetry.settleMax||0,telemetry.drawMs)
+ updateHud()}
+}
+function setLabel(el,value){if(el.textContent!==value)el.textContent=value}
+function drawScene(){
+ setLabel(sideLog,'측정 기록  '+records.length+'개')
+ setLabel(sideValue,active?describe(active):'')
+ clearTimeout(settle);dropMotionPad();c.style.transform='';lastView=[x,y,k]
+ const obj=rows[sel]
+ setLabel(details,['도구   '+mode,'현재층   '+layer,'도형   '+rows.length,'숨긴 층   '+hidden.size,'',...pts.map(([u,v],i)=>'점 '+(i+1)+'   '+fmt(u)+', '+fmt(v)),obj?'선택 층   '+obj.l:'',obj?.q?'길이   '+fmt(dist(obj.p,obj.q)):obj?.r?'반지름   '+fmt(obj.r):obj?.text||''].join('\n'))
+
+ if(paper){freeFrame();setLabel(details,[paper.name,'배치 뷰   '+paper.views.length,'가림막   '+paper.masks.length,'삽입 문서   '+paper.inserts.length].join('\n'));indexRows();paintSheet();return}
+ modelBase();rememberNavigationMap();modelOverlays()
+}
+function modelOverlays(){
+ reviewOverlay()
+ g.strokeStyle=g.fillStyle='#68ffd5';g.lineWidth=2;g.beginPath()
+ for(let p of pts){let [a,b]=screen(p);g.lineTo(a,b);g.fillRect(a-4,b-4,8,8)}g.stroke();measureOverlay();overlays();siteDraw();studioDraw()
+}
+let autoFit=true
+function fit(main=false){
+ settleMeasurementInput()
+ autoFit=true;overview=main;indexRows()
+ if(paper){frameBox(paperIndex().extent);draw();return}
+ let [left,bottom,right,top]=main?mainExtent:extent
+ if(!isFinite(left)){left=bottom=0;right=100;top=50}
+ k=.91*Math.min(W/(right-left||1),H/(top-bottom||1));x=(W-(right+left)*k)/2;y=(H+(top+bottom)*k)/2;draw()
+}
+new ResizeObserver(()=>{
+ let w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return
+ loupe.hidden=true;let first=!W,d=Math.min(4,devicePixelRatio,Math.sqrt((memoryHint!=null&&memoryHint<768?3200000:7500000)/(w*h)));x+=(w-W)/2;y+=(h-H)/2;W=w;H=h;c.width=Math.round(w*d);c.height=Math.round(h*d);g.scale(c.width/w,c.height/h);resetGesture();if(first||autoFit)fit(overview);else draw()
+}).observe(stage)
+function zoom(f,p=[W/2,H/2],q=p){
+ settleMeasurementInput()
+ if(f!==1||dist(p,q)>.01)autoFit=false;let z=Math.max(1e-10,Math.min(1e10,k*f));[x,y]=add(q,mul(sub([x,y],p),z/k));k=z;if(touches.size)movingView();else requestDraw()}
+const tools=[['이동'],['선','원','사각형','문자','폴리선','블록 삽입'],['옮기기','복사','회전','자르기','삭제','영역 선택','그립 편집','객체 속성','붙여넣기',...Object.keys(editHints),'다시 실행'],kinds]
+function select(m,repaint=true){
+ if(planPick)finishPlanPick(null)
+ reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
+ if(placing){placing.bitmap.close();placing=null}
+ if(paper&&m!=='이동')return say('모델에서 측정과 편집을 이용하세요')
+ active=null;batch=[];finish.hidden=!['다중 선택','폴리선','영역 선택'].includes(m)&&!multiModes.includes(m);logBtn.hidden=!kinds.includes(m);hover=null;mode=m;pts=[];sel=-1;if(repaint)draw()
+ Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)))
+ siteBtn.classList.toggle('on',siteModes.includes(m))
+ rememberTool(m)
+ if(siteModes.includes(m))return say(m+' · '+(m==='점검 메모'?'위치 선택':m==='손그림'||m==='형광펜'?(deskState.pen?'펜으로 그리기 · 손가락으로 이동':'드래그로 그리기 · 두 손가락으로 이동'):'두 점을 선택하세요'))
+ if(studioHints[m])return say(m+' · '+studioHints[m])
+ if(editHints[m])return say(m+' · '+editHints[m])
+ if(hints[m])return say(m+' · '+(m==='거리'?'탭으로 두 점 선택 · 길게 눌러 정밀 조정':hints[m]))
+ say(m+' · '+(m==='이동'?'밀어 이동 · 두 번 탭 확대':m==='면적'?'꼭짓점을 찍고 첫 점을 다시 누르세요':m==='각도'?'꼭짓점 → 첫 방향 → 둘째 방향':m==='자르기'?'교차선까지 없앨 선 끝을 누르세요':tools[2].includes(m)?'대상 선택'+(m==='회전'?' · 중심점 기준':''):'점을 찍으세요 · 자동 스냅'))
+}
+function menu(title,options,action,hint=''){
+ panel.classList.remove('measure','diagnosis');titleBox.textContent=title;items.replaceChildren();help.textContent=hint
+ for(let t of options){let b=document.createElement('button');b.textContent=t;b.onclick=()=>{panel.close();pulse();action(t)};items.append(b)}
+ if(!panel.open)panel.showModal()
+}
+closeBtn.onclick=()=>panel.close()
+function update(){info.textContent=label+'   ·   '+rows.length.toLocaleString()+'개   ·   '+'레이어 '+layer}
+function commit(next){let first=0,a=rows.length,b=next.length
+ while(first<a&&first<b&&rows[first]===next[first])first++
+ while(a>first&&b>first&&rows[a-1]===next[b-1]){a--;b--}
+ past.push({first,old:rows.slice(first,a),fresh:next.slice(first,b)})
+ if(past.length>40)past.shift();future=[];rows=next;dirty=true;scheduleDraft();update();select(mode)}
+function back(redo){
+ let src=redo?future:past,dst=redo?past:future
+ if(src.length){let change=src.pop(),{first,old,fresh}=change
+ dst.push(change)
+ if(change.note!=null)applyNote(change,!redo)
+ else rows=rows.slice(0,first).concat(redo?fresh:old,rows.slice(first+(redo?old:fresh).length))
+ dirty=true;scheduleDraft();update()}select(mode)
+}
+undo.onclick=()=>{
+ if(multiSet.size)return select(mode)
+ if(correction||placing)return select('이동')
+ if(kinds.includes(mode)){
+ if(pts.length||batch.length){if(batch.length)batch.pop();else pts.pop();progress()}
+ else if(active){select(mode);say('기록은 결과 목록에서 삭제할 수 있습니다')}
+ else say('취소할 측정점이 없습니다')
+ }else if(mode==='폴리선'&&pts.length){pts.pop();draw()}else if(pts.length||sel>=0)select(mode);else back(false)
+}
+finish.onclick=()=>mode==='폴리선'?finishPoly():['영역 선택','다중 선택'].includes(mode)?editFinish():finishMeasure()
+logBtn.onclick=listResults
+function layers(){
+ let names=[...new Set(['0',layer,...studioLayers,...rows.map(o=>o.l)])]
+ let opts=names.map(l=>(hidden.has(l)?'○ ':'● ')+l)
+ menu('레이어',[...opts,'편집 잠금','＋ 현재층 지정','현재층 관리'],t=>{
+ if(t==='현재층 관리')return layerStudio()
+ if(t==='편집 잠금')return lockMenu()
+ if(t==='＋ 현재층 지정'){
+ let name=prompt('새 레이어 또는 기존 이름',layer)?.trim()
+ if(name&&name.length<=100&&!/[<>/\\":;?*|=,\x00-\x1f]/.test(name)){if(!names.includes(name))studioLayers.add(name);layer=name;hidden.delete(name);update();siteChanged()}return}
+ let l=names[opts.indexOf(t)];if(hidden.has(l))hidden.delete(l);else hidden.add(l);if(project)scheduleDraft();select(mode);layers()
+ },'이름을 눌러 표시를 전환합니다. 숨긴 도형도 사본에 포함됩니다.')
+}
+info.onclick=()=>paper?spaceMenu():layers()
+Array.from(bar.children).forEach((b,i)=>b.onclick=()=>{
+ if(i===0)select('이동')
+ else if(i===3)measureFromSheet()
+ else if(i<4)menu(b.textContent,tools[i],runTool)
+ else if(i===4)layers()
+ else if(i===5)fit()
+ else menu('보기와 정밀 입력',['화면 설정',...updateActions(),'집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
+ if(t==='앱 업데이트')return checkAppUpdate()
+ if(t==='업데이트 알림')return updateNoticeSettings()
+ if(t==='화면 설정')return workspaceMenu()
+ if(t==='집중 모드')return setFocus(true)
+ if(t==='참조 비교')return referenceMenu()
+ if(t==='주요 영역')fit(true)
+ else if(t==='좌표로 점 입력')enterPoint()
+ else if(t.endsWith('표시')){meters=!meters;refresh()}
+ else zoom(t==='확대'?1.5:1/1.5)
+ },'한 손가락으로 밀어 이동하고 두 번 탭해 확대하세요. 0.3초간 길게 누르면 돋보기로 위치를 조정할 수 있습니다. 전체 버튼은 멀리 떨어진 도형도 포함합니다.')
+})
+function near(p,snap){
+ if(snap&&kinds.includes(mode))return snapPoint(p)
+ let best=16/k,target=-1,point=p
+ function test(d,i,q){if(d<best){best=d;target=i;point=q}}
+ nearby(p,best,(o,i)=>{
+ if(hidden.has(o.l))return
+ if(snap){for(let q of anchors(o))test(dist(p,q),i,q);return}
+ if(o.q){let [u,v]=sub(o.q,o.p),[a,b]=sub(p,o.p),t=Math.min(1,Math.max(0,(a*u+b*v)/(u*u+v*v||1)));test(dist(p,add(o.p,[u*t,v*t])),i,p)}
+ else if(o.text){let [a,b]=rot(sub(p,o.p),-o.a);test(Math.hypot(Math.max(-a,a-o.h*o.text.length,0),Math.max(-b,b-o.h,0)),i,p)}
+ else test(Math.abs(dist(o.p,p)-o.r),i,p)
+ })
+ return snap?point:target
+}
+function tap(raw,exact=false){
+ if(dimAdjust)return say('치수 조정 완료를 누른 후 다음 점을 선택하세요')
+ if(placing)return placeTap(raw)
+ let p=exact?raw:near(raw,true),a=pts[0],b=pts[1]
+ if(correction)return correctPoint(p)
+ if(kinds.includes(mode))return measureTap(raw,p,exact)
+ if(siteModes.includes(mode))return siteTap(p)
+ if(studioHints[mode])return studioTap(raw,p)
+ if(editHints[mode])return editTap(raw,p)
+ if(tools[2].includes(mode)){
+ if(sel<0){
+ sel=near(raw,false);if(sel<0)return say('도형을 더 가까이 누르세요')
+ let o=rows[sel]
+ if(lockedLayers.has(o.l)){sel=-1;return say('잠긴 레이어입니다')}
+ if(studioCompound(o)){sel=-1;return say('복합 객체는 다중 선택 또는 분해 후 편집하세요')}
+ if(mode==='삭제')return commit(rows.filter((_,i)=>i!==sel))
+ if(mode==='자르기'){
+ if(!o.q){select(mode);return say('직선만 자를 수 있습니다')}
+ let v=sub(o.q,o.p),s=[]
+ for(let z of rows)if(z.q&&!hidden.has(z.l)){
+ let w=sub(z.q,z.p),d=cross(v,w);if(!d)continue
+ let r=sub(z.p,o.p),t=cross(r,w)/d,u=cross(r,v)/d
+ if(t>1e-8&&t<1-1e-8&&u>=0&&u<=1)s.push(t)}
+ if(!s.length){select(mode);return say('교차하는 직선이 없습니다')}
+ let left=dist(raw,o.p)<dist(raw,o.q),q=add(o.p,mul(v,left?Math.min(...s):Math.max(...s)))
+ return commit(rows.map(z=>z===o?{...editable(z),group:undefined,arcLen:undefined,arcCenter:undefined,arcRadius:undefined,[left?'p':'q']:q}:z))
+ }
+ if(mode==='회전'){
+ let deg=prompt('중심 기준 반시계 방향 각도','90')
+ if(!deg||!isFinite(+deg))return select(mode)
+ let rad=+deg*Math.PI/180,mid=o.q?mul(add(o.p,o.q),.5):o.p,R=v=>add(mid,rot(sub(v,mid),rad))
+ return commit(rows.map(z=>z!==o?z:{...editable(z),group:undefined,arcLen:undefined,arcCenter:undefined,arcRadius:undefined,p:R(z.p),q:z.q?R(z.q):undefined,a:(z.a||0)+rad}))
+ }
+ pts=[p];draw();return say('기준점 선택됨 · 목적지를 누르세요')
+ }
+ let o=rows[sel],v=sub(p,a),copy={...editable(o),group:undefined,arcLen:undefined,arcCenter:undefined,arcRadius:undefined,p:add(o.p,v),q:o.q?add(o.q,v):undefined}
+ return commit(mode==='복사'?[...rows,copy]:rows.map(z=>z===o?copy:z))
+ }
+ if(tools[1].includes(mode)&&lockedLayers.has(layer))return say('현재 레이어가 잠겨 있습니다')
+ if(tools[1].includes(mode)&&hidden.has(layer))return say('현재 레이어를 먼저 켜세요')
+ if(mode==='문자'){let text=prompt('문자 입력');if(text)return commit([...rows,{p,text,l:layer,h:18/k,a:0}]);return}
+ if(!a){pts.push(p);draw();return say(mode+' · 끝점 선택')}
+ if(!dist(a,p))return
+ if(mode==='원')return commit([...rows,{p:a,r:dist(a,p),l:layer}])
+ let vs=mode==='선'?[a,p]:[a,[a[0],p[1]],p,[p[0],a[1]],a]
+ let group=mode==='사각형'?{group:'rect'+Date.now(),count:4}:{}
+ commit([...rows,...vs.slice(1).map((q,i)=>({p:vs[i],q,l:layer,...group}))])
+}
+// CSS pixels, independent of screen density. A pan stays a pan on return
+// to the starting point. Defer taps so a double tap cannot edit the drawing.
+const panSlop=8,holdMs=300,doubleMs=250,doubleRadius=20
+let gesture=null,pendingTap=null,holdTimer,lensFrame=0
+function finishTap(commit=true){
+ const t=pendingTap
+ if(!t)return
+ clearTimeout(t.timer);pendingTap=null
+ if(commit&&mode===t.mode){if(planPick)finishPlanPick(t.raw);else if(mode!=='이동'||placing)tap(t.raw)}
+}
+function hideLens(){
+ clearTimeout(holdTimer)
+ cancelAnimationFrame(lensFrame);lensFrame=0
+ hover=null;loupe.hidden=true;liveMeasure.hidden=true;liveSegment.hidden=true
+}
+// Losing the pointer or starting a pinch cancels a provisional endpoint.
+function discardPreview(){
+ if(gesture?.kind==='dimension'&&gesture.original===active){
+ gesture.preview=null
+ say(active.type+' '+describe(active))
+ }
+ if(['dimension','box','grip'].includes(gesture?.kind))requestDraw()
+}
+function settleMeasurementInput(){
+ // Resolve a released tap with its original 16 px snapping radius before
+ // a wheel event or keyboard fit changes the model-to-screen transform.
+ if(pendingTap&&kinds.includes(mode))finishTap()
+ if(gesture?.kind==='dimension')resetGesture()
+}
+function resetGesture(){
+ discardPreview()
+ hideLens();gesture=null;touches.clear();finishTap(false)
+ if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
+}
+function showLens(){
+ lensFrame=0
+ if(gesture?.kind!=='precision')return
+ const p=touches.get(gesture.id)
+ if(!p)return
+ const raw=world(p)
+ hover=near(raw,true)
+ if(!kinds.includes(mode))snapName=hover===raw?'':'스냅'
+ const live=liveValue(hover)
+ showSegment(hover)
+ liveMeasure.hidden=!live;liveMeasure.textContent=live
+ lens(p)
+}
+function startHold(){
+ if(gesture?.kind!=='waiting')return
+ finishTap()
+ if(!gesture)return
+ if(dimAdjust){gesture.kind='pan';return}
+ gesture.kind='precision'
+ showLens()
+}
+document.addEventListener('pointerdown',e=>{
+ if(e.target!==c){finishTap();if(touches.size)resetGesture()}
+},true)
+window.addEventListener('blur',resetGesture)
+c.oncontextmenu=e=>e.preventDefault()
+c.onpointerdown=e=>{
+ if(e.button!==0)return
+ const id=e.pointerId,p=local(e)
+ c.setPointerCapture(id)
+ if(touches.size){
+ discardPreview()
+ hideLens();finishTap(false)
+ touches.set(id,p);gesture={kind:'multi'}
+ return
+ }
+ telemetry.lastFrame=telemetry.lastMove=0
+ if(pendingTap){
+ if(e.timeStamp-pendingTap.time<=doubleMs&&dist(p,pendingTap.p)<=doubleRadius)
+ clearTimeout(pendingTap.timer)
+ else finishTap()
+ }
+ touches.set(id,p)
+ if(studioDown(id,p))return
+ if(startDimDrag(id,p))return
+ if(mode==='손그림'||mode==='형광펜'){
+ if(deskState.pen&&e.pointerType==='touch'){gesture={id,start:p,kind:'pan'};return}
+ gesture={id,kind:'ink',stroke:[world(p)]};return
+ }
+ gesture={id,start:p,kind:'waiting'}
+ holdTimer=setTimeout(startHold,holdMs)
+}
+function movePointer(e){
+ const id=e.pointerId,old=touches.get(id)
+ if(!old||!gesture)return
+ const p=local(e)
+ if(!dist(p,old))return
+ touches.set(id,p)
+ if(touches.size>2)return
+ if(touches.size===2){
+ sampleMotion(e.timeStamp)
+ const other=[...touches.values()].find(v=>v!==p)
+ if(dist(other,old)>2&&dist(other,p)>2)zoom(dist(other,p)/dist(other,old),mul(add(other,old),.5),mul(add(other,p),.5))
+ return
+ }
+ if(['box','grip'].includes(gesture.kind)){gesture.end=p;requestDraw();return}
+ if(gesture.kind==='dimension')return moveDimDrag(p)
+ if(gesture.kind==='ink'){
+ const w=world(p)
+ if(dist(w,gesture.stroke.at(-1))*k>=1.5){gesture.stroke.push(w);requestDraw()}
+ return
+ }
+ if(gesture.kind==='precision'){
+ if(!lensFrame)lensFrame=requestAnimationFrame(showLens)
+ return
+ }
+ let from=old
+ if(gesture.kind==='waiting'){
+ if(dist(gesture.start,p)<panSlop)return
+ clearTimeout(holdTimer)
+ from=gesture.start;gesture.kind='pan'
+ finishTap()
+ if(!gesture)return
+ }
+ sampleMotion(e.timeStamp)
+ zoom(1,from,p)
+}
+c.onpointermove=movePointer
+c.onpointerup=e=>{
+ if(!touches.has(e.pointerId))return
+ movePointer(e)
+ if(!gesture)return
+ const p=touches.get(e.pointerId),kind=gesture.kind
+ touches.delete(e.pointerId);hideLens()
+ if(touches.size)return
+ const stroke=gesture.stroke,finished=gesture
+ gesture=null
+ if(kind==='box'||kind==='grip')return studioUp(finished)
+ if(kind==='dimension')return finishDimDrag(finished)
+ if(kind==='ink'){if(stroke.length>1)siteAdd(stroke);return}
+ if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
+ if(kind==='precision'){
+ if(planPick)finishPlanPick(world(p));else if(mode!=='이동'||placing)tap(world(p))
+ }else if(kind==='waiting'){
+ if(pendingTap){
+ finishTap(false);zoom(2,p)
+ }else{
+ pendingTap={p,raw:world(p),mode,time:e.timeStamp,timer:setTimeout(finishTap,doubleMs)}
+ }
+ }
+}
+c.onpointercancel=resetGesture
+c.onlostpointercapture=e=>{if(touches.has(e.pointerId))resetGesture()}
+c.onwheel=e=>zoom(e.deltaY<0?1.2:1/1.2,local(e))
+function loadRows(data,name,unit=0,key='',saved=null,doc=null,state=null){
+ let valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)
+ if(!Array.isArray(data)||!data.every(o=>valid(o.p)&&typeof o.l==='string'&&o.l.length&&(valid(o.q)||Number.isFinite(o.r)&&o.r>0||typeof o.text==='string'&&Number.isFinite(o.h)&&o.h>0&&Number.isFinite(o.a))))throw Error('도형 정보 오류')
+ if(state?.hidden&&(!Array.isArray(state.hidden)||!state.hidden.every(l=>typeof l==='string'))||state?.layer&&typeof state.layer!=='string')throw Error('레이어 정보 오류')
+ if(!data.every(o=>!o.axisBlock||typeof o.axisBlock==='string'&&typeof o.instance==='string'&&o.instance&&valid(o.origin)))throw Error('블록 정보 오류')
+ restoreStudio(data,state?.studio);resetSite(state?.site);backupState.textContent='기기 내 처리';attach(doc);resetBook(unit,key,saved);planSession=studioId();rows=data;label=name;hidden=new Set(state?.hidden||doc?.model.off||[]);past=[];future=[];dirty=false;layer=state?.layer||'0';select('이동',false);update();fit(true);window.dispatchEvent(new Event('axis-plan-change'))
+}
+function sample(){
+ let data=[[0,0,100,0],[100,0,100,50],[100,50,0,50],[0,50,0,0],[40,0,40,32],[40,40,40,50]].map(([x,y,u,v])=>({p:[x,y],q:[u,v],l:'벽체'}))
+ loadRows([...data,{p:[70,25],r:10,l:'설비'},{p:[9,24],text:'연습 도면',h:4,a:0,l:'문자'}],'연습 · 100 × 50')
+}
+sample()
+sideLog.onclick=listResults
+sideStats.onclick=stats
+sideTools.onclick=measureMenu
+function updateActions(){
+ if(!window.Device?.openUpdates)return []
+ return ['앱 업데이트',...(Device.requestVersion?['업데이트 알림']:[])]
+}
+async function checkAppUpdate(){
+ if(dirty&&!confirm('업데이트 설치 시 앱이 종료됩니다. 편집한 도면의 사본을 저장했나요?'))return
+ await flushDraft()
+ if(dirty&&backupState.textContent==='자동 저장 실패')return say('먼저 편집한 도면의 사본을 저장하세요.')
+ try{Device.openUpdates()}catch{say('업데이트 페이지를 열 수 없습니다.')}
+}
+openBtn.onclick=()=>menu('작업 시작',['기기 파일','3D 모델 열기 · SKP / GLB','새 도면','연습 도면','자동 저장 복구','복구본 삭제',...updateActions()],async t=>{
+ if(t==='앱 업데이트')return checkAppUpdate()
+ if(t==='업데이트 알림')return updateNoticeSettings()
+ if(t.startsWith('3D 모델'))return file.click()
+ if(t==='자동 저장 복구')return restoreDraft()
+ if(t==='복구본 삭제'){
+ if(confirm('기기 안의 마지막 자동 저장본을 삭제할까요?')){
+ clearTimeout(backupTimer);backupQueued=false;if(writing)await writing;await draft(null);backupState.textContent='기기 내 처리';say('복구본 삭제됨')
+ }
+ return
+ }
+ if(dirty&&!confirm('저장하지 않은 변경 사항이 사라집니다. 계속할까요?'))return
+ await flushDraft()
+ if(t==='기기 파일')file.click()
+ else if(t==='새 도면')loadRows([],'새 도면')
+ else sample()
+},'DWG · DXF · FCAD · JSON · SKP · GLB 지원. 3D 모델은 읽기 전용입니다. 원본은 보존됩니다.')
+file.onchange=async()=>{
+ let f=file.files[0];file.value='';if(f)await openFile(f)
+}
+async function openFile(f,recover=false){
+ if(/\.(skp|glb)$/i.test(f.name)){
+ await flushDraft()
+ if(!window.axisOpen3D){
+ const script=document.createElement('script')
+ script.textContent=document.getElementById('viewer3').textContent
+ document.body.append(script);script.remove()
+ }
+ if(!window.axisOpen3D)return say('3D 뷰어를 시작하지 못했습니다')
+ return window.axisOpen3D(f)
+ }
+ await flushDraft()
+ const previous={telemetry,logKey,recent}
+ beginOpen()
+ openBtn.disabled=true;busy.showModal();say('읽는 중…')
+ try{
+ measureMemory();dropNavigationMap();freeFrame();dropSheet()
+ await loadStage(6,"파일 읽기")
+ let ext=f.name.split('.').pop().toLowerCase()
+ let bytes=await f.arrayBuffer(),key=await fileKey(bytes);logsFor(key)
+ if(ext==='json'){
+ let d=JSON.parse(new TextDecoder().decode(bytes))
+ if(d.fieldCAD===1)d.rows=d.rows.map(([x,y,r,h])=>({p:[x,y],l:'0',...h==null?{r}:{q:[r,h]}}))
+ else if(d.fieldCAD!==2)throw Error('지원하지 않는 JSON')
+ await loadStage(90,"화면 색인 생성")
+ loadRows(d.rows,f.name,[1,10,1000,25.4,304.8].includes(d.unit)?d.unit:0,key,d.book,null,{site:d.site,studio:d.studio,hidden:d.hidden,layer:d.layer})
+ if(recover)resumeView(d.view)
+ }else{
+ let stored=ext==='fcad'?await unpackProject(bytes):null
+ if(stored){bytes=stored.original;ext=stored.m.ext}
+ if(!['dwg','dxf'].includes(ext))throw Error('DWG, DXF, FCAD 또는 JSON을 선택하세요')
+ // Reopen the active immutable base only for identical source bytes.
+ // No second model is retained when switching to another drawing.
+ const baseKey=stored?stored.key:key
+ const hit=baseKey&&project?.source?.key===baseKey&&project.source.ext===ext
+ let d
+ if(hit){
+ await loadStage(65,'원본 확인 완료 · 도형 재사용')
+ d={...project.model,document:project}
+ telemetry.cacheHit=true
+ telemetry.conversion=project.model.conversion
+ telemetry.fileBytes=bytes.byteLength
+ }else{
+ d=await decode(bytes,ext,baseKey)
+ d.document.model.conversion=telemetry.conversion
+ d.document.source={bytes,ext,key:baseKey}
+ }
+ const state=stored?.m
+ if(state)d.rows=restoreRows(state,d.document.model.rows)
+ if(d.document.warning)logIssue("디코더",d.document.warning+" · "+warningText(d.document.warning))
+ if(!stored&&!d.rows.length&&!d.inserts.length&&!d.fills.length&&!d.points.length&&!d.document.sheets.length&&!d.references?.length)throw Error('읽을 수 있는 도형이 없습니다')
+ await loadStage(90,"화면 색인 생성")
+ loadRows(d.rows,f.name,[1,10,1000,25.4,304.8].includes(d.unit)?d.unit:0,key,state?.book,d.document,state)
+ if(recover)resumeView(state?.view)
+ const status=d.document.warning?'경고 '+d.document.warning+' · 진단 확인':hatchMode===3?'해치를 뒤로 적용':'모델'
+ say((records.length?'기록 '+records.length+'개 복원 · ':'')+status+' · 변환 제외 '+d.skip+'건'+(d.omittedEdges?' · 모서리 누락 '+d.omittedEdges+'개':''))
+ }
+ await loadStage(100,'열기 완료')
+ telemetry.ms=performance.now()-telemetry.started
+ }catch(e){
+ logIssue('열기',e);telemetry.ms=performance.now()-telemetry.started
+ const report=f.name+'\n'+errorReport()
+ ;({telemetry,logKey,recent}=previous)
+ say('열기 실패 · '+e.message);busy.close()
+ menu('열기 실패',['오류 TXT 저장'],()=>saveBytes('txt',new TextEncoder().encode(report)),e.message)
+ }finally{busy.close();openBtn.disabled=false}
+}
+save.onclick=()=>menu('사본 저장',[...(project?.source?['프로젝트 (.fcad)','원본 그대로 추출',...(project.source.ext==='dwg'?['구조 유지 DWG']:[])]:[]),'JSON','DXF','DWG (실험)'],choice=>{
+ try{
+ if(choice==='구조 유지 DWG'&&classProtection(project)){
+ const base=project.model.rows
+ if(rows.length!==base.length||rows.some((o,i)=>o!==base[i]))return menu('원본 보호',['원본 포함 FCAD 저장','취소'],t=>{
+ if(t==='취소')return
+ try{saveBytes('fcad',packProject())}catch(e){logIssue('저장',e);say('저장 실패 · '+e.message)}
+ },classProtection(project))
+ }
+ if(choice==='구조 유지 DWG')return menu('구조 유지 DWG',['검사 후 저장','취소'],t=>{if(t==='검사 후 저장')saveLinked()},'원본은 그대로 두고 별도 사본을 만듭니다. 추가 도형과 모델의 일반 객체 편집을 지원합니다. 블록 내부 수정은 FCAD를 사용하세요. 미지원 객체·주석 축척·특수 서식은 손실될 수 있습니다.')
+ if(choice==='프로젝트 (.fcad)')return saveBytes('fcad',packProject())
+ if(choice==='원본 그대로 추출')return saveBytes(project.source.ext,new Uint8Array(project.source.bytes))
+ let ext=choice.slice(0,3).toLowerCase()
+ let bytes=ext==='json'?new TextEncoder().encode(JSON.stringify({fieldCAD:2,unit:sourceUnit,book:book(),site:siteState(),studio:studioState(),hidden:[...hidden],layer,rows:portableRows(rows)})):encode(rows,ext)
+ saveBytes(ext,bytes)
+ }catch(e){logIssue('저장',e);say('저장 실패 · '+e.message);console.error(e)}
+},(project?.source?'FCAD는 원본과 편집·측정 기록을 함께 저장합니다. 원본 추출에는 편집이 반영되지 않습니다. ':'')+'현장 기록과 첨부는 FCAD·JSON에만 포함됩니다. 측정 기록은 JSON에도 포함됩니다. 일반 DWG(실험)·DXF는 2D 도형만 저장합니다. 직접 만든 블록은 삽입 객체로 저장하고 원본 블록·치수는 분해합니다. 온전한 폴리선과 원호는 유지하고 나머지 곡선은 선분으로 저장합니다. 해치·배치·원본 스타일은 제외됩니다. DWG는 호환성 경고가 발생할 수 있습니다. 원본과 별도로 보관하세요.')
+
+function enterPoint(){
+ if(mode==='이동')return say('그리기 또는 측정 도구를 먼저 선택하세요')
+ let v=prompt('도면 좌표 X,Y 입력','0,0')
+ if(v===null)return
+ let values=v.split(',')
+ if(values.length!==2||values.some(n=>!n.trim()||!Number.isFinite(+n)))return say('두 좌표를 쉼표로 구분하세요')
+ tap(values.map(Number),true)
+}
+precision.onclick=enterPoint
+layerSide.onclick=layers
+redoSide.onclick=()=>back(true)
+
+function saveBytes(ext,bytes){
+ if(window.Device){
+ let raw='';for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384))
+ Device.save(ext,btoa(raw))
+ }else{
+ let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([bytes]));link.download='AXIS-CAD-'+Date.now()+'.'+ext;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ }
+ say('사본 저장 요청 · 저장 위치를 확인하세요')
+}

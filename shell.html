@@ -1,0 +1,135 @@
+<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>AXIS CAD · 개인 도면실</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101923;color:#f0f7ff;font:14px system-ui;display:flex;flex-direction:column;height:100dvh}header,footer,nav{display:flex;align-items:center;gap:6px;padding:10px;background:#192735}strong{color:#66edc5;margin-right:auto;letter-spacing:1px}button{background:#283e50;border:0;border-radius:10px;color:inherit;padding:0 11px;height:44px;font-weight:600}button.on{background:#67ebc4;color:#0c302e}canvas{width:100%;min-height:0;flex:1;touch-action:none;background:radial-gradient(#263644 1px,transparent 1px) 0 0/22px 22px}nav button{flex:1;padding:0}section{padding:9px 14px;font-size:12px;color:#adc6da;overflow-wrap:anywhere}footer{padding:0 12px 12px;color:#91aabc;font-size:11px}#msg{color:#7ff3d2;font-size:14px}a{color:inherit}
+
+button{height:48px;touch-action:manipulation}
+nav{gap:3px;padding:6px 4px max(6px,env(safe-area-inset-bottom))}
+#info{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:359px){
+ header{padding:5px;gap:4px}header button{padding:0 7px}strong{font-size:11px}
+ nav{display:grid;grid-template-columns:repeat(5,1fr)}
+ nav button:nth-child(6),nav button:nth-child(7){grid-column:span 2}
+ footer{display:none}
+}
+@media(min-width:600px) and (min-height:460px){
+ body{display:grid;grid-template-columns:84px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto}
+ header,footer{grid-column:1/-1}
+ header{padding:12px 20px;gap:10px}header button{min-width:84px}
+ nav{grid-column:1;grid-row:2/5;flex-direction:column;align-items:stretch;gap:6px;padding:8px;overflow:auto;border-right:1px solid #385165}
+ nav button{flex:0 0 48px}nav button:nth-child(5){margin-top:auto}
+ canvas{height:100%;min-width:0}
+ #msg{padding:12px 16px}
+ footer{padding:6px 14px}
+}
+@media(max-height:459px){footer{display:none}header,section,nav{padding:4px 8px}}
+body{height:100vh;height:100dvh}button{cursor:pointer}button:active{filter:brightness(1.5)}
+nav{overflow:auto;scrollbar-width:thin}nav button{flex:1 0 49px}
+#msg{white-space:nowrap;overflow:auto;scrollbar-width:none}
+dialog{background:#182c3b;color:white;border:1px solid #33536a;border-radius:18px;width:min(420px,94vw);max-height:82vh}
+dialog::backdrop{background:#06111ba8}dialog button{margin:3px;padding:0 14px}dialog p{line-height:1.6;color:#bed0df}
+#closeBtn{float:right}h3{line-height:48px;margin:0 0 10px}
+#info{cursor:pointer}#info:before{content:'▤  ';color:#65edcb}
+@media(min-width:1000px){dialog{margin-right:24px;width:340px}body{grid-template-columns:102px minmax(0,1fr)}}
+@media(max-width:599px),(max-height:459px){nav{display:flex}nav button{min-width:45px;flex:1 0 0;font-size:13px}footer{display:none}}
+@media(max-width:330px){nav button{min-width:40px}header strong{font-size:10px}}
+aside{display:none}
+@media(min-width:1000px) and (min-height:520px){
+body{grid-template-columns:96px minmax(0,1fr) 220px}
+aside{display:flex;flex-direction:column;gap:12px;grid-column:3;grid-row:2/5;background:#162431;padding:20px 16px;overflow:auto;border-left:1px solid #294252}
+aside h3{margin:0;color:#77e1d4;font-size:15px}
+aside pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;color:#c9deee;margin:0}
+aside button{flex:none}
+}
+html,body{margin:0;overflow:hidden;width:100%;height:100%;overscroll-behavior:none}
+header,nav,#info,#msg,footer{flex-shrink:0;min-width:0}
+button{white-space:nowrap}
+@media(max-width:359px){nav{gap:2px}nav button{min-width:0;font-size:12px}header strong{letter-spacing:0}}
+@media(max-width:309px){header strong{display:none}header{justify-content:space-evenly}nav{display:grid;grid-template-columns:repeat(4,1fr)}nav button:nth-child(n){grid-column:auto}}
+body{background:#0a1322;color:#e9f1fc;font-family:system-ui,sans-serif}
+header,nav,aside,footer{background:#101f33}
+header{border-bottom:1px solid #24354b;padding:7px 12px}
+header strong{display:flex;align-items:center;gap:7px;font-size:18px;letter-spacing:-.7px;color:#f5fbff}
+strong b{color:#61e9d7;font-weight:600}
+strong svg{width:30px;height:34px}
+header button,nav button{display:flex;align-items:center;justify-content:center;gap:5px;background:transparent;color:#c3d2e6;font-size:13px;border-radius:12px}
+button svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+header button{padding:0 9px;height:44px}
+header button svg{width:17px}
+#save{background:#5ee7d2;color:#092d35;padding:0 13px}
+#info{background:#101b2c;color:#9ab2cb;padding:9px 15px;font-size:12px}
+#info:before{content:'◇  ';color:#60e9d4}
+#stage{position:relative;overflow:hidden;min-height:0;min-width:0;flex:1;touch-action:none;background:radial-gradient(#24344a .72px,transparent .95px) 0 0/24px 24px}
+#c{background:none;position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}
+#liveMeasure{position:absolute;pointer-events:none;bottom:8px;left:50%;transform:translateX(-50%);padding:8px 14px;border:1px solid #50dfbc;background:#092d3d;color:#9df7de;border-radius:14px;font-weight:700;white-space:nowrap;z-index:2}
+#loupe{width:108px;height:108px;position:absolute;pointer-events:none;background:#0d1727;border:2px solid #7ef3e1;border-radius:50%;box-shadow:0 8px 22px #0009}
+#msg{color:#a8bcd4;font-size:12px;padding:9px 13px}
+#msg:before{content:'●';font-size:9px;margin-right:7px;color:#55e0c6}
+nav{border-top:1px solid #28384c;padding:7px 6px;gap:2px}
+nav button{flex-direction:column;height:55px;gap:4px;font-size:11px!important;min-width:0}
+nav button.on{background:#153d49;color:#67f4dd}
+nav button svg{width:22px;height:22px}
+dialog{border-radius:22px;background:#132337;border:1px solid #334963;padding:18px}
+dialog button,aside button{background:#20354f;border-radius:12px}
+#items{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+#items button{overflow:hidden;text-overflow:ellipsis}
+#closeBtn{color:#75ecd8;background:transparent}
+aside{border-color:#24354b}aside pre{font:13px/1.95 system-ui;color:#b8cce5}
+@media(min-width:600px) and (min-height:460px){nav{padding:7px;border-right:1px solid #25364c;border-top:0}nav button{flex:0 0 45px}header{padding:10px 18px}}
+@media(min-width:600px) and (min-height:600px){nav{gap:6px}nav button{flex-basis:61px}}
+@media(max-width:399px){header{padding:6px 9px;gap:2px}header button{padding:0 8px}header strong{font-size:16px;gap:4px}header button:not(#save) svg{display:none}}
+@media(max-width:345px){header button svg{display:none}header strong{font-size:14px}#save{padding:0 8px}nav{padding:5px 2px}}
+@media(max-width:309px){header strong span{display:none}nav{display:flex}nav button{font-size:10px!important}}
+@media(max-height:459px){nav button{height:43px;gap:2px}nav,header,#msg,#info{padding:4px 9px}}
+#actions{position:absolute;bottom:10px;right:10px;display:flex;gap:6px}
+#actions button{height:43px;background:#204462;border:1px solid #527896}
+#actions #finish{background:#5ce8ca;color:#042b32}
+#actions [hidden]{display:none}
+#help,.entry{white-space:pre-wrap;overflow-wrap:anywhere}
+#items .entry{grid-column:1/-1;height:auto;text-align:left;padding:13px;white-space:pre-wrap;line-height:1.6}
+dialog.measure{margin:auto auto 0;width:100%;max-width:640px;border-radius:22px 22px 0 0;padding:12px}
+.measure #items{grid-template-columns:repeat(3,minmax(0,1fr))}
+.measure #items button{padding:0 2px;height:45px;font-size:13px;margin:1px}
+.measure #items button:nth-child(n+13){color:#8eeadf;background:#153d49}
+.measure #items button:first-child{background:#60edd5;color:#092438}
+@media(min-width:700px){dialog.measure{width:365px;margin:auto 16px auto auto;border-radius:20px}}
+@media(max-height:460px){.measure #items{grid-template-columns:repeat(4,minmax(0,1fr))}}
+#sideValue{font-size:13px;color:#80edda;line-height:1.7}
+#sideValue:empty{display:none}
+button{-webkit-tap-highlight-color:transparent}
+.measure #items button{display:flex;align-items:center;justify-content:center;gap:6px;flex-direction:column;height:60px;font-size:12px}
+.measure #items button:nth-child(n+13){height:48px;flex-direction:row;gap:4px}
+.measure #items button svg{width:21px;height:21px}
+.measure #items button:nth-child(n+13) svg{width:16px;height:16px}
+@media(min-width:700px) and (min-height:620px){dialog.measure{max-height:94vh}}
+@media(max-height:650px){.measure #items button{flex-direction:row;height:44px}.measure #items button svg{width:16px}}
+@media(max-width:345px){.measure #items button svg{display:none}}
+#strip{display:flex;align-items:center;min-width:0;background:#101b2c;padding-right:6px;gap:5px}
+#info{flex:1;min-width:0}
+#strip button{height:36px;max-width:100px;overflow:hidden;text-overflow:ellipsis;background:#20374e;color:#a0f3e5;font-size:12px}
+#busy progress{width:100%;accent-color:#5ce8ca}
+#help{max-height:none}
+.diagnosis #help{font:12px/1.7 monospace}
+.paper #bar button:disabled,.paper #undo{opacity:.35;pointer-events:none}
+.paper #spaceBtn{background:#65e5d1;color:#092133}
+#hud{position:absolute;top:6px;left:7px;pointer-events:none;background:#09293bea;color:#8dffe3;border-radius:8px;font:12px system-ui;padding:6px 10px}
+.diagnosis #help{overflow-wrap:anywhere}
+/*axis*/
+</style>
+<header><strong><svg viewBox="19 17 70 70" xmlns="http://www.w3.org/2000/svg"><path fill="#3478FF" d="M23 76L49 27H59L41 63L35 76Z"/><path fill="#91B9FF" d="M49 27L53 20H58L59 27Z"/><path fill="#1755D9" d="M53 20H58L85 76H70L54 42L49 52L42 49Z"/><path fill="#5D9DFF" d="M53 20H58L30 76H23Z"/><path fill="#36E1C6" d="M31 71L68 51L72 59L27 83Z"/><path fill="#E2FFFA" d="M64 55L72 47L80 55L72 63Z"/></svg><span>AXIS <b>CAD</b></span></strong><button id=openBtn><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z"/></svg>열기</button><button id=undo><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L3 10l5 5M3 10h11a6 6 0 0 1 0 12"/></svg>취소</button><button id=save class=on><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-7h9v7"/></svg>사본 저장</button></header>
+<input hidden type=file id=refFile><input hidden type=file id=fontFile><input hidden type=file id=file><input type=file hidden id=mediaFile accept="image/jpeg,image/png,image/webp,audio/*"><div id=strip><section id=info></section><button id=spaceBtn hidden>모델</button><button id=siteBtn>현장</button><button id=reportBtn hidden>진단</button></div>
+<dialog id=busy><strong><svg viewBox="19 17 70 70" xmlns="http://www.w3.org/2000/svg"><path fill="#3478FF" d="M23 76L49 27H59L41 63L35 76Z"/><path fill="#91B9FF" d="M49 27L53 20H58L59 27Z"/><path fill="#1755D9" d="M53 20H58L85 76H70L54 42L49 52L42 49Z"/><path fill="#5D9DFF" d="M53 20H58L30 76H23Z"/><path fill="#36E1C6" d="M31 71L68 51L72 59L27 83Z"/><path fill="#E2FFFA" d="M64 55L72 47L80 55L72 63Z"/></svg><span>AXIS <b>CAD</b></span></strong><h3 id=stepName>도면 준비</h3><progress id=percent max=100 value=0></progress></dialog>
+<div id=stage><canvas id=c></canvas><div id=liveSegment hidden></div><div id=hud hidden></div><div id=actions><button id=exitFocus hidden>복귀</button><button id=toolDock aria-label="최근 도구 및 즐겨찾기">★</button><button id=quickBtn hidden></button><button hidden id=candidatesBtn>스냅 후보</button><button hidden id=dimBtn>치수 조정</button><button hidden id=logBtn>기록</button><button hidden id=finish>완료 ✓</button></div><output id=liveMeasure hidden></output><canvas id=loupe width=216 height=216 hidden></canvas></div><section id=msg></section>
+<nav id=bar><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3"/></svg>이동</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16L16 4l4 4L8 20l-5 1zM13 7l4 4M14 20h7"/></svg>그리기</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h5v5H5zM14 16h5v5h-5zM10 5h7v7m-3-3 3 3 3-3M14 19H7v-7m-3 3 3-3 3 3"/></svg>편집</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16L16 2l6 6-14 14zM6 12l3 3M10 8l2 2M14 4l3 3"/></svg>측정</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>레이어</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M8 9h8v6H8z"/></svg>전체</button><button><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 15l5 6M8 10h6m-3-3v6"/></svg>보기</button></nav>
+<aside><div id=pinTools></div><h3>작업 정보</h3><div id=sheetTools><button id=sheetMeasure>모델에서 측정</button><button id=sheetPick>배치 · 뷰 선택</button><button id=sheetHatch>해치 표시</button><button id=sheetReport>도면 진단</button></div><pre id=details></pre><div id=sideValue></div><button id=sideTools>측정 도구</button><button id=sideLog>측정 기록</button><button id=sideStats>통계 보기</button><button id=precision>좌표로 점 입력</button><button id=layerSide>레이어 관리</button><button id=redoSide>다시 실행</button></aside>
+<footer><span id=backupState>기기 내 처리</span> · 도면 단위 기준 · 2D 사본 <span style="margin-left:auto">AXIS CAD 0.27.0</span></footer>
+<div id=releaseBar hidden role=region aria-label="앱 업데이트">
+ <div role=status aria-atomic=true>
+  <div class=noticeTitle><b>새 버전이 있어요</b><span id=releaseName></span></div>
+  <ul id=releaseNotes class=releaseList hidden></ul>
+ </div>
+ <div class=noticeActions><button id=releaseLater>나중에</button><button id=releaseNow>업데이트</button></div>
+</div>
+<dialog id=panel><button id=closeBtn>닫기</button><h3 id=titleBox></h3><div id=items></div><p id=help></p></dialog>
+<script>/*module*/</script><script id="cadEngine">/*cadengine*/</script>
+<script>/*app*/</script></html>

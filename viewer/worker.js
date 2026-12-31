@@ -1,0 +1,53 @@
+import {packScene} from './direct.js'
+import {compact} from './compact.js'
+import {axisPalette,axisScene,buildInstancedScene,toInstancedGLB} from '../out/tagged.mjs'
+self.onmessage=async({data:{file,textures,available}})=>{
+ try{
+ const skp=/\.skp$/i.test(file.name)
+ const axisStage=stage=>self.postMessage({stage})
+ const part=skp&&!textures?await compact(file,axisStage):null
+ const data=part?.head||await file.arrayBuffer()
+ let hidden=[],pages=[]
+ let result=data,missing=0
+ if(/\.skp$/i.test(file.name)){
+ self.postMessage({stage:'SketchUp 모델 해석 중'})
+ const axisBudget=available==null?3000000:Math.max(750000,Math.min(6000000,available*1500))
+ const options={includeHidden:false,includeCurveSets:false,axisEntries:part?.entries,axisStream:part?.axisStream,axisStage,axisBudget}
+ if(part?.axisStream)axisStage('순차 판독 · 형상 상한 '+axisBudget.toLocaleString()+'개')
+ const scene=part?.axisStream?await axisScene(data,options):buildInstancedScene(data,options)
+ if(!scene.meshResources.length)throw Error('empty')
+ pages=scene.pages||[]
+ hidden=Object.keys(scene.layerHidden).filter(t=>scene.layerHidden[t])
+ missing=scene.unreadRootEntities||0
+ self.postMessage({stage:'면과 재질 준비 중'})
+ if(!textures){
+ const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene))
+ axisStage('경량 메시 직접 전송 · '+(bytes/1048576).toFixed(2)+' MiB · 정의 '+direct.resources.length+'개 · 노드 '+instances+'개')
+ self.postMessage({direct,missing,hidden,pages},transfer)
+ return
+ }
+ const bytes=toInstancedGLB(scene,{textures})
+ result=bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer
+ }
+ const v=new DataView(result)
+ if(v.getUint32(0,true)!==0x46546c67||v.getUint32(4,true)!==2||v.getUint32(8,true)!==result.byteLength||v.getUint32(16,true)!==0x4e4f534a)throw Error()
+ const json=JSON.parse(new TextDecoder().decode(new Uint8Array(result,20,v.getUint32(12,true))))
+ if([...(json.buffers||[]),...(json.images||[])].some(o=>o.uri!=null))throw Error('outside')
+ self.postMessage({result,missing,hidden,pages},[result])
+ }catch(e){
+ const errors=new Map([
+ ['complex','형상 레코드가 메모리 보호 한도를 넘었습니다. 불필요한 구성요소를 정리한 사본을 사용하세요.'],
+ ['meta','재질과 메타데이터의 압축 해제 합계가 64 MiB를 넘었습니다.'],
+ ['record','단일 구조 레코드가 16 MiB를 넘었습니다.'],
+ ['nesting','모델의 중첩 깊이 한도를 넘었습니다.'],
+ ['zip64','ZIP64 형식은 아직 지원하지 않습니다.'],
+ ['ratio','압축 항목의 팽창률이 안전 한도를 넘었습니다.'],
+ ['crc','압축 항목의 CRC가 일치하지 않습니다. 파일을 다시 복사하세요.'],
+ ['legacy','대형 구형 SKP는 경량 보기를 지원하지 않습니다.'],
+ ['archive','압축 구조 또는 모델 레코드의 길이를 확인할 수 없습니다.'],
+ ['empty','표시할 3D 면이 없습니다.'],
+ ['outside','모든 리소스가 내장된 GLB를 선택하세요.']
+ ])
+ self.postMessage({error:errors.get(e.message)||(e instanceof RangeError?'모델 처리 중 메모리 또는 배열 크기 한도를 초과했습니다.':'모델을 읽지 못했습니다. 손상 여부와 SKP 버전을 확인하세요.')})
+ }
+}

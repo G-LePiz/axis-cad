@@ -1,0 +1,269 @@
+package local.fieldcad.editor;
+import android.app.*;
+import android.os.*;
+import android.webkit.*;
+import android.content.*;
+import android.net.Uri;
+import android.util.Base64;
+import android.widget.Toast;
+import java.io.*;
+public class Main extends Activity {
+ WebView web;
+ private final UpdateFlow updates=new UpdateFlow(this);
+ private final java.util.concurrent.atomic.AtomicBoolean checkingVersion=new java.util.concurrent.atomic.AtomicBoolean();
+ private volatile boolean editorGone;
+ private void requestLaunchNotice(){
+  if(editorGone||!checkingVersion.compareAndSet(false,true))return;
+  new Thread(()->{
+   try{
+    ReleaseNotice update=ReleaseNotice.check(appBuild());
+    if(update!=null)runOnUiThread(()->{
+     if(!editorGone&&!isFinishing()&&!isDestroyed())
+      web.evaluateJavascript("window.onReleaseAvailable?.("+update.code+",'"+update.version+"',"+org.json.JSONObject.quote(update.notes)+")",null);
+    });
+   }catch(IOException|RuntimeException ignored){
+    // Opening drawings must be independent of network availability.
+   }finally{checkingVersion.set(false);}
+  },"AXIS-version").start();
+ }
+ int appBuild(){
+  try{return getPackageManager().getPackageInfo(getPackageName(),0).versionCode;}
+  catch(Exception e){return Integer.MAX_VALUE;}
+ }
+ String webVersion="?";
+ ValueCallback<Uri[]> callback;
+ byte[] pending;
+ private final long[] frameTimes=new long[240];
+ private int frames=0;
+ private volatile long touchUntil;
+ private android.view.Window.OnFrameMetricsAvailableListener monitor;
+ private synchronized void capture(long ns){
+  if(ns>0&&SystemClock.uptimeMillis()<touchUntil)frameTimes[frames++%240]=ns;
+ }
+ private synchronized String frameSummary(){
+  int n=Math.min(240,frames);
+  if(n==0)return "Android 창 프레임 · 이동 후 표시";
+  long[] sorted=java.util.Arrays.copyOf(frameTimes,n);
+  java.util.Arrays.sort(sorted);
+  return String.format(java.util.Locale.ROOT,"Android 창 프레임 %d개 · P95 %.1f ms · 최대 %.1f ms",n,sorted[(n*95+99)/100-1]/1e6,sorted[n-1]/1e6);
+ }
+ public boolean dispatchTouchEvent(android.view.MotionEvent e){
+  if(e.getActionMasked()==android.view.MotionEvent.ACTION_MOVE)touchUntil=SystemClock.uptimeMillis()+160;
+  return super.dispatchTouchEvent(e);
+ }
+ protected void onPause(){
+  if(web!=null)web.evaluateJavascript("if(typeof flushDraft==='function')flushDraft()",null);
+  super.onPause();
+ }
+ public void onTrimMemory(int level){
+  super.onTrimMemory(level);
+  if(web!=null && level>=ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+   web.evaluateJavascript("if(typeof freeFrame==='function'){dropNavigationMap();freeFrame();dropSheet();memoryHint=0;if(motionPad){dropMotionPad();requestDraw()}}",null);
+ }
+ protected void onDestroy(){
+  if(monitor!=null)getWindow().removeOnFrameMetricsAvailableListener(monitor);
+  editorGone=true;
+  updates.close();
+  super.onDestroy();
+ }
+ public void onCreate(Bundle state){
+  super.onCreate(state);
+  web=new WebView(this);
+  android.content.pm.PackageInfo pkg=WebView.getCurrentWebViewPackage();
+  if(pkg!=null)webVersion=pkg.versionName;
+  android.widget.FrameLayout frame=new android.widget.FrameLayout(this);
+  frame.setBackgroundColor(0xff101b30);
+  frame.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
+  if(Build.VERSION.SDK_INT>=30){
+   getWindow().setDecorFitsSystemWindows(false);
+   frame.setOnApplyWindowInsetsListener((v,i)->{
+    int mask=android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout();
+    android.graphics.Insets safe=i.getInsetsIgnoringVisibility(mask);
+    int bottom=Math.max(safe.bottom,i.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+    v.setPadding(safe.left,safe.top,safe.right,bottom);
+    return android.view.WindowInsets.CONSUMED;
+   });
+  }
+  setContentView(frame);
+  monitor=(w,m,d)->capture(m.getMetric(android.view.FrameMetrics.TOTAL_DURATION));
+  getWindow().addOnFrameMetricsAvailableListener(monitor,new Handler(Looper.getMainLooper()));
+  frame.requestApplyInsets();
+  WebSettings s=web.getSettings();
+  s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setBlockNetworkLoads(true);
+  s.setAllowContentAccess(true);
+  web.setWebViewClient(new WebViewClient(){
+   public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
+    editorGone=true;frame.removeView(view);view.destroy();callback=null;
+    if(!isFinishing()&&!isDestroyed()){
+     notice("화면이 종료되어 앱을 다시 엽니다. 열기에서 자동 저장 복구를 선택하세요.");
+     recreate();
+    }
+    return true;
+   }
+   public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
+  });
+  web.setWebChromeClient(new WebChromeClient(){
+   public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams p){
+    if(callback!=null)callback.onReceiveValue(null);
+    callback=cb;
+    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true),1);
+    return true;
+   }
+  });
+  web.addJavascriptInterface(new Object(){
+   @JavascriptInterface public int installedBuild(){return appBuild();}
+   @JavascriptInterface public void requestVersion(){requestLaunchNotice();}
+   @JavascriptInterface public void openUpdates(){
+    runOnUiThread(updates::check);
+   }
+   @JavascriptInterface public void pulse(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP));}
+   @JavascriptInterface public void choosePdf(int page){
+    if(page<1)return;
+    runOnUiThread(()->{
+     pdfPage=page;pdfBytes=null;
+     try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf").putExtra(Intent.EXTRA_LOCAL_ONLY,true),3);}
+     catch(Exception e){notice("PDF 파일 선택기를 열 수 없습니다.");}
+    });
+   }
+   @JavascriptInterface public String pdfPart(int index){
+    byte[] data=pdfBytes;
+    if(data==null||index<0||(long)index*196608>=data.length)return "";
+    int start=index*196608;
+    return Base64.encodeToString(data,start,Math.min(196608,data.length-start),Base64.NO_WRAP);
+   }
+   @JavascriptInterface public void clearPdf(){pdfBytes=null;}
+   @JavascriptInterface public void resetFrames(){synchronized(Main.this){frames=0;touchUntil=0;}}
+   @JavascriptInterface public int drawingHeadroom(){
+    ActivityManager manager=(ActivityManager)getSystemService(ACTIVITY_SERVICE);
+    ActivityManager.MemoryInfo info=new ActivityManager.MemoryInfo();
+    manager.getMemoryInfo(info);
+    return info.lowMemory?0:(int)Math.max(0,(info.availMem-info.threshold)/1048576);
+   }
+   @JavascriptInterface public String deviceInfo(){
+    android.util.DisplayMetrics m=getResources().getDisplayMetrics();
+
+    Runtime runtime=Runtime.getRuntime();
+    return Build.MODEL+" · Android "+Build.VERSION.RELEASE+" · WebView "+webVersion
+      +"\n창 "+m.widthPixels+" × "+m.heightPixels+" px · "+m.densityDpi+" dpi"
+      +"\n앱 PSS "+Debug.getPss()/1024+" MiB · Java 힙 "+(runtime.totalMemory()-runtime.freeMemory())/1048576+" MiB (별도 WebView 프로세스 제외)"+"\n"+frameSummary();
+   }
+   @JavascriptInterface public String getBook(String key){return getSharedPreferences("measures",MODE_PRIVATE).getString(key,"");}
+   @JavascriptInterface public boolean putBook(String key,String value){return key.matches("(cad|log)[0-9a-f]{64}") && getSharedPreferences("measures",MODE_PRIVATE).edit().putString(key,value).commit();}
+   private final android.util.AtomicFile recovery=new android.util.AtomicFile(new File(getFilesDir(),"recovery.bin"));
+   // Same on-disk format as 0.10.4. Publish only a complete draft.
+   private FileOutputStream stream;
+   private int remaining;
+   private DataInputStream input;
+   private int unread;
+   @JavascriptInterface public synchronized void abortDraft(){
+    if(stream!=null)recovery.failWrite(stream);
+    stream=null;remaining=0;
+   }
+   @JavascriptInterface public synchronized boolean beginDraft(String name,int size){
+    abortDraft();
+    if(size<=0||!name.matches("AXIS-[0-9]+[.](fcad|json)"))return false;
+    try{
+     stream=recovery.startWrite();
+     DataOutputStream d=new DataOutputStream(stream);
+     d.writeUTF(name);d.writeInt(size);
+     remaining=size;return true;
+    }catch(Exception ex){abortDraft();return false;}
+   }
+   @JavascriptInterface public synchronized boolean appendDraft(String chunk){
+    if(stream==null)return false;
+    try{
+     if(chunk.length()>262144)throw new IOException();
+     byte[] bytes=Base64.decode(chunk,Base64.NO_WRAP);
+     if(bytes.length==0||bytes.length>remaining)throw new IOException();
+     stream.write(bytes);remaining-=bytes.length;
+     if(remaining==0){stream.getFD().sync();recovery.finishWrite(stream);stream=null;}
+     return true;
+    }catch(Exception ex){abortDraft();return false;}
+   }
+   @JavascriptInterface public synchronized void endRead(){
+    try{if(input!=null)input.close();}catch(IOException ignored){}
+    input=null;unread=0;
+   }
+   @JavascriptInterface public synchronized String draftHeader(){
+    endRead();
+    if(stream!=null)return "";
+    try{
+     input=new DataInputStream(recovery.openRead());
+     String name=input.readUTF();unread=input.readInt();
+     if(unread<=0||unread!=input.available())throw new IOException();
+     return name+"\n"+unread;
+    }catch(IOException e){endRead();return "";}
+   }
+   @JavascriptInterface public synchronized String draftChunk(){
+    if(input==null)return "";
+    try{
+     byte[] b=new byte[Math.min(196608,unread)];
+     input.readFully(b);unread-=b.length;
+     if(unread==0)endRead();
+     return Base64.encodeToString(b,Base64.NO_WRAP);
+    }catch(IOException e){endRead();return "";}
+   }
+   @JavascriptInterface public synchronized void clearDraft(){abortDraft();endRead();recovery.delete();}
+   @JavascriptInterface public void save(String ext,String payload){
+    if(!ext.matches("dwg|dxf|fcad|json|csv|txt"))return;
+    final byte[] data=Base64.decode(payload,Base64.DEFAULT);
+    runOnUiThread(()->{
+     if(pending!=null){notice("진행 중인 저장을 먼저 마쳐 주세요.");return;}
+     pending=data;
+     try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_LOCAL_ONLY,true).putExtra(Intent.EXTRA_TITLE,"AXIS-CAD-"+System.currentTimeMillis()+"."+ext),2);}catch(Exception ex){pending=null;notice("파일 저장 위치를 열 수 없습니다.");}
+    });
+   }
+  },"Device");
+  web.addJavascriptInterface(new Object(){@JavascriptInterface public void closeApp(){runOnUiThread(()->finish());}},"DeviceExit");
+  web.loadUrl("file:///android_asset/index.html");
+ }
+ private int pdfPage;
+ private volatile byte[] pdfBytes;
+ private void loadPdf(Uri uri,int page){
+  final WebView target=web;
+  new Thread(()->{
+   byte[] result=null;
+   try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(uri,"r");
+       android.graphics.pdf.PdfRenderer renderer=new android.graphics.pdf.PdfRenderer(fd);
+       android.graphics.pdf.PdfRenderer.Page sheet=renderer.openPage(page-1)){
+    int w=sheet.getWidth(),h=sheet.getHeight();
+    double factor=Math.min(3072.0/Math.max(w,h),Math.sqrt(5000000.0/((double)w*h)));
+    android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(Math.max(1,(int)(w*factor)),Math.max(1,(int)(h*factor)),android.graphics.Bitmap.Config.ARGB_8888);
+    try{
+     image.eraseColor(android.graphics.Color.WHITE);
+     sheet.render(image,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+     ByteArrayOutputStream buffer=new ByteArrayOutputStream();
+     if(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,buffer))result=buffer.toByteArray();
+    }finally{image.recycle();}
+   }catch(Exception ignored){}
+   final byte[] ready=result;
+   runOnUiThread(()->{
+    if(isDestroyed()||isFinishing()||target!=web)return;
+    pdfBytes=ready;
+    target.evaluateJavascript("window.axisPdfReady("+page+","+(ready==null)+")",null);
+   });
+  }).start();
+ }
+ protected void onActivityResult(int code,int result,Intent intent){
+  super.onActivityResult(code,result,intent);
+  if(code==UpdateFlow.SETTINGS){updates.afterSettings();return;}
+  Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;
+  if(code==3&&uri!=null&&"content".equals(uri.getScheme()))loadPdf(uri,pdfPage);
+  if(code==1&&callback!=null){callback.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);callback=null;}
+  if(code==2){
+   final byte[] data=pending;pending=null;
+   if(uri==null){notice("저장을 취소했습니다.");return;}
+   if(data==null||!"content".equals(uri.getScheme())){notice("저장 요청이 만료되었습니다. 다시 저장하세요.");return;}
+   new Thread(()->{
+    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(data);}
+    catch(Exception ex){notice("저장 실패 · 다른 위치를 선택하세요");return;}
+    try(InputStream in=getContentResolver().openInputStream(uri)){
+     if(!CopyCheck.matches(in,data)){notice("저장본이 원래 데이터와 다릅니다. 다른 위치에 다시 저장하세요.");return;}
+    }catch(Exception ex){notice("저장 후 파일을 다시 읽을 수 없습니다. 사본을 확인하세요.");return;}
+    notice("사본 저장 및 파일 대조 완료");
+   }).start();
+  }
+ }
+ void notice(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
+ public void onBackPressed(){web.evaluateJavascript("if(document.querySelector('dialog[open]'))document.querySelector('dialog[open]').close();else if(confirm('저장하지 않은 작업이 사라집니다. 종료할까요?')) flushDraft().then(()=>DeviceExit.closeApp())",null);}
+}

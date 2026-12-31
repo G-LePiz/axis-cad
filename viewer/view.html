@@ -1,0 +1,85 @@
+<style>
+#space3d{width:100%;max-width:none;max-height:none;height:100%;margin:0;padding:0;border:0;border-radius:0;background:#0e192c;color:#e6efff;overflow:hidden}
+#space3d[open]{display:flex;flex-direction:column}
+#space3d .rail{display:flex;align-items:center;gap:6px;padding:9px 12px;background:#13233b;flex-shrink:0}
+#space3d button{font-size:14px;min-width:44px;min-height:44px;height:44px;flex-shrink:0;padding:0 11px}
+#space3d button[aria-pressed=true]{background:#336ff5;color:white}
+#space3d .modelName{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#space3d .brand3{font-weight:800;color:#8cb5ff;letter-spacing:1px;font-size:12px}
+#scene3{position:relative;flex:1;min-height:0;overflow:hidden;background:radial-gradient(ellipse at 50% 50%,#263e5a,#101d32 78%)}
+#scene3 canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+#s3Status{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;line-height:1.65;padding:22px;gap:18px;z-index:2;background:#101d32}
+#s3Status[hidden],#space3d .rail[hidden]{display:none}
+#s3Status progress{accent-color:#568dff}
+#s3Info,#s3Hint{position:absolute;z-index:2;pointer-events:none;color:#cee0fc;background:#0a162ac9;border:1px solid #ffffff18;border-radius:10px;padding:7px 10px;left:12px;font-size:12px;max-width:calc(100% - 24px)}
+#s3Info{top:12px}#s3Hint{bottom:12px}
+#s3Bar{overflow-x:auto;justify-content:safe center}
+#s3Bar button{flex:1;max-width:120px}
+@media(max-width:430px){#space3d .rail{gap:4px;padding:7px 5px}#space3d button{font-size:13px;padding:0 7px}}
+@media(max-height:420px){#s3Hint{display:none}#space3d .rail{padding:3px 8px}}
+#s3Tools{background:#0e1b30;flex:none;border-top:1px solid #334766}
+#s3Tools [hidden],#s3Tools[hidden]{display:none}
+#s3Tools .s3Row,#s3Distance{display:flex;align-items:center;justify-content:center;gap:6px;max-width:760px;margin:auto}
+#s3Actions{padding:6px 6px 0}
+#s3Actions button{flex:1;max-width:246px}
+#s3Actions button.active{box-shadow:inset 0 -3px #5bd6cb}
+#s3Pane{padding:7px 10px;max-height:29dvh;overflow:auto;background:#13243c}
+#s3Pane output{font-size:13px;color:#90e8de;white-space:pre-line;line-height:1.5}
+#s3Distance output{flex:1}
+#s3Range{min-width:0;flex:1;height:38px;accent-color:#64dbce}
+#s3Level{text-align:right;min-width:105px}
+#s3List{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));margin:6px auto 0;max-width:760px;gap:4px}
+#s3List label{display:flex;align-items:center;gap:6px;background:#192f4b;border-radius:8px;padding:7px;min-height:42px;font-size:13px;overflow-wrap:anywhere}
+#s3List input{flex:none;accent-color:#66d8ca;width:18px;height:18px}
+#scene3 .s3Overlay{position:absolute;inset:0;pointer-events:none;width:100%;height:100%;z-index:1}
+@media(max-height:480px){#space3d #s3Tools{display:flex;align-items:center;justify-content:center}#s3Tools #s3Actions{gap:3px;padding:2px;flex:0 0 auto;margin:0}#s3Tools #s3Pane{flex:1;max-height:24dvh;padding:3px}#s3Tools .s3Row{gap:2px}#space3d #s3Pane button{min-width:34px;min-height:36px;height:36px}}
+#space3d #s3Actions{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;gap:4px}
+#space3d #s3Actions button,#space3d #s3Pane button{margin:0;padding:0 7px;font-size:13px;min-width:0}
+#s3Pane .s3Row{flex-wrap:wrap}
+#s3Inspect output{display:block;text-align:center;margin-bottom:6px}
+#s3Walk small{display:block;text-align:center;color:#b0cdea;margin-top:6px}
+#space3d button:disabled{opacity:.45}
+#space3d #s3Distance{flex-wrap:wrap}
+#s3Distance output{min-width:135px}
+#space3d #s3Bar button{padding:0 6px;margin:0;min-width:40px}
+#s3Split{display:none}
+@media(min-width:780px) and (min-height:460px){#space3d #s3Split{display:block}}
+@media(max-height:480px){#space3d #s3Tools{display:block}#space3d #s3Actions{padding:2px 5px}#space3d #s3Pane{max-height:25dvh}#space3d #s3Actions button{height:34px;min-height:34px}}
+@media(max-width:375px){#space3d #s3Actions button{font-size:12px;padding:0 2px}}
+#s3Pages,#s3Views{max-width:36%;height:40px;color:#b5dcff;background:#122039;border:1px solid #39537d;border-radius:9px}
+#space3d #s3Walk .s3Row+.s3Row{margin-top:5px}
+@media(max-width:400px){#space3d .brand3{display:none}}
+@media(min-width:780px) and (min-height:460px){body.paired #space3d .brand3{display:none}}
+#s3HistoryList{flex:1 0 100%;line-height:1.75;white-space:pre-wrap;font-size:13px;color:#c5dbfa;max-height:106px;overflow:auto}
+#s3Opacity{min-width:0;max-width:115px;accent-color:#6de6d4}
+#s3Inspect label{display:flex;align-items:center;font-size:12px;gap:4px}
+#s3Pane select{padding:0 5px;min-width:66px}
+#s3Match{border-top:1px solid #35516e;margin-top:6px;padding-top:5px}
+#s3Mapping{flex:1 0 100%;text-align:center;font-size:12px;color:#94dacc}
+#s3PlanTap{display:none}
+#s3Match #s3Locate{background:#185e5b}
+@media(min-width:780px) and (min-height:460px){body.paired #s3PlanTap{display:block}}
+#space3d #s3Inspect .s3Row button{height:38px;min-height:38px}
+</style>
+<dialog id="space3d" aria-label="3D 모델 보기">
+<div class="rail"><span class="brand3">AXIS 3D</span><span class="modelName"></span><button id="s3Split">분할</button><button id="s3Report">진단 TXT</button><button id="s3Close">닫기</button></div>
+<div id="scene3">
+<div id="s3Status"><progress></progress><span role="status"></span><button hidden>재질 이미지 없이 열기</button></div>
+<div id="s3Info"></div><div id="s3Hint">한 손가락 회전 · 두 손가락 이동 및 확대</div>
+</div>
+<div id="s3Tools" hidden>
+ <div id="s3Pane" hidden>
+  <div id="s3Distance" hidden><output></output><button id="s3History">기록</button><button id="s3Export">CSV</button><button id="s3Clear">초기화</button><div id="s3HistoryList" hidden></div><button hidden id="s3Erase">기록 삭제</button></div>
+  <div id="s3Inspect" hidden><output>면을 선택하세요</output>
+ <div class="s3Row"><button id="s3Hide">숨김</button><button id="s3Solo">단독</button><button id="s3Restore">복원</button><button id="s3Xray">X선</button><button id="s3Maps">재질 이미지</button><button id="s3Area">면적 측정</button><label>불투명도<input id="s3Opacity" type="range" min="5" max="100" step="5"></label></div><div class="s3Row" id="s3Match"><span id="s3Mapping"></span><button id="s3Align">1점 입력</button><button id="s3PlanTap">도면에서 1점</button><button id="s3Locate">2D 위치</button><button id="s3Unlink">연결 해제</button></div></div>
+ <div id="s3Walk" hidden><div class="s3Row"><button id="s3Perspective">원근</button><button id="s3Enter">눈높이</button><button data-step="left">↶</button><button data-step="forward">전진</button><button data-step="back">후진</button><button data-step="right">↷</button><button id="s3Home">복귀</button></div><div class="s3Row"><button id="s3Remember">시점 저장</button><select id="s3Views" aria-label="저장한 시점"></select><button id="s3Recall">불러오기</button></div><div class="s3Row"><button id="s3Collision">충돌 방지</button><button id="s3Orbit">회전 복귀</button><select id="s3Pages" aria-label="SketchUp 장면"></select><button id="s3Page">장면 적용</button></div></div>
+ <div id="s3Cut" hidden>
+   <div class="s3Row"><button data-axis="X">X</button><button data-axis="Y">Y</button><button data-axis="Z">Z</button><button id="s3Flip">방향 전환</button><button id="s3Cap">채움</button><button id="s3Pin">고정</button><button id="s3Off">해제</button></div>
+   <div class="s3Row"><input type="range" aria-label="단면 위치" id="s3Range" min="0" max="1000" value="500"><output id="s3Level"></output></div>
+  </div>
+  <div id="s3Tags" hidden><div class="s3Row"><button id="s3All">모두 표시</button><button id="s3Original">원래대로</button><output id="s3Count"></output></div><div id="s3List"></div></div>
+ </div>
+ <div class="s3Row" id="s3Actions"><button data-tool="Distance">거리</button><button data-tool="Inspect">객체</button><button data-tool="Cut">단면</button><button data-tool="Tags">태그</button><button data-tool="Walk">탐색</button></div>
+</div>
+<div class="rail" id="s3Bar" hidden><button data-mode="fit">전체</button><button data-mode="iso">등각</button><button data-mode="top">평면</button><button data-mode="front">정면</button><button data-mode="side">측면</button><button data-mode="wire" aria-pressed="false">와이어</button></div>
+</dialog>

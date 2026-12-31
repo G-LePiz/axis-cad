@@ -1,0 +1,441 @@
+const kinds=['거리','연속 길이','일괄 선','면적','벽체','좌표','호 길이','객체','각도','수평','수직','폐합 면적']
+const snapKinds=['끝점','중점','중심','사분점','교차점','수직점','최근접','가상 교차','접점']
+let enabled=new Set(snapKinds.slice(0,5)),snapName='',digits=3,records=[],active=null,batch=[],bookKey='',ratio=1,sourceUnit=0,storeError=false
+const multiModes=['연속 길이','일괄 선','면적','벽체']
+const hints={'거리':'두 점을 선택하세요','연속 길이':'점을 이어 찍고 완료','일괄 선':'선을 눌러 추가하거나 제외한 뒤 완료','면적':'꼭짓점을 찍고 완료 또는 첫 점 선택','벽체':'벽을 따라 찍고 완료 후 높이 입력','좌표':'위치를 선택하세요','호 길이':'시작점 → 호 위의 점 → 끝점','객체':'선·원·가져온 호 또는 폴리선을 선택하세요','각도':'꼭짓점 → 첫 방향 → 둘째 방향','수평':'두 점의 X 차이','수직':'두 점의 Y 차이','폐합 면적':'원 또는 닫힌 폴리선의 테두리를 누르세요'}
+const number=n=>Number(n.toFixed(digits))
+function len(n){return !units?number(n)+' 도면 단위':meters?number(n*units/1000)+' m':number(n*units)+' mm'}
+function areaText(a){return units?number(a*units**2/1e6)+' ㎡ · '+number(a*units**2/1e6*.3025)+' 평':number(a)+' 제곱 도면 단위'}
+function describe(r){
+ let parts=[]
+ if(r.length!=null)parts.push(len(r.length))
+ if(r.area!=null)parts.push((r.minus?'− ':'')+areaText(r.area))
+ if(r.perimeter!=null)parts.push('둘레 '+len(r.perimeter))
+ if(r.angle!=null)parts.push(number(r.angle)+'°')
+ if(r.radius!=null)parts.push('반지름 '+len(r.radius),'지름 '+len(2*r.radius))
+ if(r.type==='좌표')parts.push('X '+number(r.points[0][0])+'  Y '+number(r.points[0][1]))
+ if(r.height!=null)parts.push('순면적 '+number(netWall(r))+' ㎡')
+ if(units&&Number.isFinite(r.actualMM)&&r.length!=null)parts.push(deltaMM(r))
+ if(r.similar)parts.push('같은 층·규격 '+r.similar+'개')
+ if(r.layer)parts.push('레이어 '+r.layer)
+ return parts.join(' · ')
+}
+const netWall=r=>r.length*units/1000*r.height-r.opening
+function book(){return {records,dimensionStyle,lensSize,ratio,sourceUnit,digits,meters,snaps:[...enabled]}}
+function keep(){
+ if(dirty||!bookKey)scheduleDraft()
+ storeError=false
+ if(!bookKey){dirty=true;return}
+ try{
+ let data=JSON.stringify(book())
+ if(window.Device){if(!Device.putBook(bookKey,data))throw Error()}
+ else localStorage.setItem(bookKey,data)
+ }catch{storeError=true;dirty=true;say('기록 저장 실패 · JSON 사본을 저장하세요')}
+}
+function resetBook(unit,key='',saved=null){
+ lensSize=108;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(snapKinds.slice(0,5));storeError=false
+ let d=saved
+ try{if(key){let v=window.Device?Device.getBook(key):localStorage.getItem(key);if(v)d=JSON.parse(v)}}catch{storeError=true}
+ if(d&&Array.isArray(d.records)){
+ records=d.records.filter(r=>r&&typeof r.name==='string'&&kinds.includes(r.type)&&Array.isArray(r.points)&&r.points.length&&r.points.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))&&['length','area','radius','angle','perimeter','height','opening'].every(f=>r[f]==null||Number.isFinite(r[f]))&&(!r.segments||Array.isArray(r.segments)&&r.segments.every(Number.isFinite)))
+ if(Number.isFinite(d.ratio)&&d.ratio>0)ratio=d.ratio
+ if(Number.isFinite(d.sourceUnit)&&d.sourceUnit>=0)sourceUnit=d.sourceUnit
+ if(Number.isInteger(d.digits)&&d.digits>=0&&d.digits<=6)digits=d.digits
+ if([108,144,180].includes(d.lensSize))lensSize=d.lensSize
+ meters=!!d.meters
+ if(Array.isArray(d.snaps))enabled=new Set(d.snaps.filter(s=>snapKinds.includes(s)))
+ }
+ dimensionStyle=readDimStyle(d?.dimensionStyle)
+ units=sourceUnit*ratio
+}
+async function fileKey(data){
+ if(!globalThis.crypto?.subtle)return ''
+ let hash=await crypto.subtle.digest('SHA-256',data)
+ return 'cad'+Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+}
+function snapPoint(p,origin){
+ let best=16/k,out=p,circles=[],lines=[],closest=null,closeD=best
+ snapName=''
+ function offer(q,name){
+ if(!enabled.has(name))return
+ let d=dist(p,q)
+ if(snapCollect&&d<16/k&&!snapCollect.some(o=>dist(o.q,q)*k<.25)&&snapCollect.length<64)snapCollect.push({q,name,d})
+ if(d<best){best=d;out=q;snapName=name}
+ }
+ const base=origin|| (correction?correction.r.points[correction.i?correction.i-1:1]:pts.at(-1)),seen=new Set()
+ nearby(p,best*3,(o,i)=>{
+ if(o.text)return
+ const part=o[arcPart]
+ if(part&&seen.has(part))return
+ const curve=part&&wholeArc(rows,i)
+ if(curve){
+ seen.add(curve)
+ offer(curve.parts[0].p,'끝점');offer(curve.parts.at(-1).q,'끝점')
+ offer(add(curve.p,polar(curve.r,curve.start+curve.sweep/2)),'중점')
+ o=curve
+ }
+ if(o.q){
+ let v=sub(o.q,o.p),size=v[0]**2+v[1]**2
+ if(!size)return
+ let proj=a=>((a[0]-o.p[0])*v[0]+(a[1]-o.p[1])*v[1])/size
+ let q=add(o.p,mul(v,Math.max(0,Math.min(1,proj(p))))),d=dist(q,p)
+ if(d>48/k)return
+ if(d<16/k){
+ offer(o.p,'끝점');offer(o.q,'끝점');offer(mul(add(o.p,o.q),.5),'중점')
+ if(base&&enabled.has('수직점')){let t=proj(base);if(t>=0&&t<=1)offer(add(o.p,mul(v,t)),'수직점')}
+ if(d<closeD){closest=q;closeD=d}
+ }
+ if((enabled.has('교차점')&&d<16/k)||enabled.has('가상 교차'))lines.push({a:o.p,v,d})
+ }else if(o.r){
+ offer(o.p,'중심')
+ for(let q of anchors(o).slice(1))if(withinArc(curve,q))offer(q,'사분점')
+ let q=add(o.p,polar(o.r,angle(sub(p,o.p)))),d=dist(q,p)
+ if(enabled.has('교차점')&&d<=16/k)circles.push({p:o.p,r:o.r,d,curve})
+ if(base&&enabled.has('접점')){
+ const distance=dist(base,o.p)
+ if(distance>o.r){
+ const dir=angle(sub(base,o.p)),diff=Math.acos(o.r/distance)
+ for(const a of [dir-diff,dir+diff]){
+ const hit=add(o.p,polar(o.r,a))
+ if(withinArc(curve,hit))offer(hit,'접점')
+ }
+ }
+ }
+ if(base&&enabled.has('수직점')&&dist(base,o.p)>0){
+ const radial=polar(o.r,angle(sub(base,o.p)))
+ for(let z of [add(o.p,radial),sub(o.p,radial)])if(withinArc(curve,z))offer(z,'수직점')
+ }
+ if(d<closeD&&withinArc(curve,q)){closest=q;closeD=d}
+ }
+ })
+ if(enabled.has('중심'))for(let center of arcCenters)if(!hidden.has(center.l))offer(center.p,'중심')
+ if(lines.length>32)lines=lines.sort((a,b)=>a.d-b.d).slice(0,32)
+ for(let i=0;i<lines.length;i++)for(let j=0;j<i;j++){
+ let {a,v}=lines[i],{a:b,v:w}=lines[j],den=cross(v,w)
+ if(!den)continue
+ let u=cross(sub(b,a),w)/den,t=cross(sub(b,a),v)/den
+ offer(add(a,mul(v,u)),u>=0&&u<=1&&t>=0&&t<=1?'교차점':'가상 교차')
+ }
+ if(enabled.has('교차점')){
+ circles.sort((a,b)=>a.d-b.d);circles.length=Math.min(circles.length,24)
+ for(let i=0;i<circles.length;i++){
+ let {p:c,r}=circles[i]
+ for(let {a,v} of lines){
+ const length=Math.hypot(...v),unit=mul(v,1/length),delta=sub(c,a)
+ const along=delta[0]*unit[0]+delta[1]*unit[1],offset=cross(delta,unit)
+ const h2=r*r-offset*offset
+ if(h2<-1e-12*r*r)continue
+ const h=Math.sqrt(Math.max(0,h2))
+ for(let u of [along-h,along+h])if(u>=0&&u<=length){let hit=add(a,mul(unit,u));if(withinArc(circles[i].curve,hit))offer(hit,'교차점')}
+ }
+ for(let j=0;j<i;j++){
+ const {p:b,r:s}=circles[j],d=dist(c,b)
+ if(!d||d>r+s||d<Math.abs(r-s))continue
+ const axis=mul(sub(b,c),1/d),along=(d*d+(r-s)*(r+s))/(2*d)
+ const mid=add(c,mul(axis,along)),h=Math.sqrt(Math.max(0,r*r-along*along))
+ const n=mul([-axis[1],axis[0]],h)
+ for(let hit of [add(mid,n),sub(mid,n)])if(withinArc(circles[i].curve,hit)&&withinArc(circles[j].curve,hit))offer(hit,'교차점')
+ }
+ }
+ }
+ if((snapCollect||!snapName)&&closest)offer(closest,'최근접')
+ return out
+}
+const segments=vs=>vs.slice(1).map((p,i)=>dist(p,vs[i]))
+const sum=vs=>vs.reduce((a,b)=>a+b,0)
+function polygon(vs){
+ let a=vs[0],v=[...vs,a],area=0
+ for(let i=0;i<vs.length;i++){
+ let u=sub(v[i+1],v[i]);area+=cross(sub(v[i],a),sub(v[i+1],a))
+ for(let j=0;j<i-1;j++){
+ if(i===vs.length-1&&!j)continue
+ let w=sub(v[j+1],v[j]),den=cross(u,w)
+ if(!den){
+ const z=sub(v[j],v[i])
+ if(!cross(z,u)){
+ const axis=Math.abs(u[0])>Math.abs(u[1])?0:1
+ const lo=Math.max(Math.min(v[i][axis],v[i+1][axis]),Math.min(v[j][axis],v[j+1][axis]))
+ const hi=Math.min(Math.max(v[i][axis],v[i+1][axis]),Math.max(v[j][axis],v[j+1][axis]))
+ if(lo<=hi)return null
+ }
+ continue
+ }
+ let z=sub(v[j],v[i]),t=cross(z,w)/den,b=cross(z,u)/den
+ if(t>=0&&t<=1&&b>=0&&b<=1)return null
+ }}
+ return area?{area:Math.abs(area)/2,perimeter:sum(segments(v)),closed:true}:null
+}
+function arcThrough(a,b,c){
+ let u=sub(b,a),v=sub(c,a),d=2*cross(u,v)
+ if(Math.abs(d)<1e-10)return null
+ let m=dist(a,b)**2,n=dist(a,c)**2
+ let center=add(a,[(m*v[1]-n*u[1])/d,(n*u[0]-m*v[0])/d]),radius=dist(center,a)
+ let start=angle(sub(a,center)),tau=2*Math.PI,sweep=(angle(sub(c,center))-start+tau)%tau
+ if(d<0)sweep-=tau
+ return {length:Math.abs(sweep)*radius,radius,points:Array.from({length:65},(_,i)=>add(center,polar(radius,start+sweep*i/64)))}
+}
+function record(data){
+ let r={type:mode,name:mode+' '+(records.length+1),note:'',pin:false,points:pts.slice(),...data}
+ if(r.type==='연속 길이'&&chainLayout)r.dimLayout={...chainLayout,segments:chainLayout.segments.slice(0,r.points.length-1)}
+ else if(linearModes.includes(r.type))captureDimensionLayout(r)
+ records.push(r);select(mode);active=r
+ draw();say(mode+' '+describe(r));keep()
+}
+function pickObject(raw){
+ let i=near(raw,false),o=rows[i]
+ if(!o||o.text)return say('도형의 선 위를 누르세요')
+ if(mode==='일괄 선'){
+ if(!o.q)return say('선분만 선택할 수 있습니다')
+ batch=batch.includes(i)?batch.filter(n=>n!==i):[...batch,i]
+ return progress()
+ }
+ let data={layer:o.l}
+ if(o.r){
+ Object.assign(data,{points:[o.p],radius:o.r,circle:true,area:Math.PI*o.r**2,perimeter:2*Math.PI*o.r})
+ }else{
+ let group=[o]
+ if(o.group!=null){
+ let all=rows.filter(z=>z.group===o.group)
+ if(all.length===o.count&&all.every((z,j)=>z.q&&(!j||dist(z.p,all[j-1].q)<1e-6)))group=all
+ }
+ let v=[group[0].p,...group.map(z=>z.q)]
+ let closed=v.length>3&&dist(v[0],v.at(-1))<1e-7
+ if(mode==='폐합 면적'&&!closed)return say('닫힌 폴리선 또는 원을 선택하세요')
+ data.points=v
+ data.length=sum(group.map(z=>z.arcLen||dist(z.p,z.q)))
+ if(closed){
+ let props=polygon(v.slice(0,-1))
+ if(!props)return say('경계가 교차하거나 면적이 없습니다')
+ const poly=group[0].sourcePoly
+ if(poly?.closed&&poly.parts.length===group.length&&poly.parts.every((z,i)=>z===group[i])&&poly.vertices.some(v=>v.bulge))props.area=exactBulgeArea(poly)
+ Object.assign(data,props,{perimeter:data.length});delete data.length
+ data.points=v.slice(0,-1)
+ }
+ if(o.arcRadius&&group.every(z=>z.arcRadius===o.arcRadius))data.radius=o.arcRadius
+ }
+ if(o.r||o.group==null)data.similar=rows.filter(z=>z.l===o.l&&(o.r?Math.abs(z.r-o.r)<1e-7:z.q&&z.group==null&&Math.abs(dist(z.p,z.q)-data.length)<1e-7)).length
+ record(data)
+}
+function progress(){
+ let count=mode==='일괄 선'?batch.length:pts.length
+ let total=mode==='일괄 선'?sum(batch.map(i=>dist(rows[i].p,rows[i].q))):sum(segments(pts))
+ draw();say(mode+' · '+count+(mode==='일괄 선'?'개':'점')+(total?' · '+len(total):'')+' · 완료로 기록')
+}
+function finishMeasure(){
+ if(mode==='일괄 선'){
+ if(!batch.length)return say('선분을 선택하세요')
+ let list=batch.map(i=>rows[i])
+ return record({points:list.flatMap(z=>[z.p,z.q]),segments:list.map(z=>dist(z.p,z.q)),length:sum(list.map(z=>dist(z.p,z.q))),pairs:true})
+ }
+ if(mode==='면적'){
+ let data=pts.length>=3&&polygon(pts)
+ if(!data)return say('교차하지 않는 꼭짓점을 3개 이상 지정하세요')
+ return record(data)
+ }
+ if(pts.length<2)return say('점을 2개 이상 선택하세요')
+ let parts=segments(pts),r={length:sum(parts),segments:parts}
+ if(mode==='벽체'){
+ if(!units)return say('측정 → 축척에서 먼저 단위를 설정하세요')
+ let h=prompt('벽 높이 (m)','2.7');if(h===null)return
+ let opening=prompt('제외할 문·창 면적 합계 (㎡) · 규격별 차감은 0 입력 후 벽체 내역','0');if(opening===null)return
+ r.height=Number(h);r.opening=Number(opening)
+ if(!Number.isFinite(r.height)||r.height<=0||!Number.isFinite(r.opening)||r.opening<0||netWall(r)<0)return say('높이와 개구부 면적을 확인하세요')
+ }
+ record(r)
+}
+function measureTap(raw,p,exact){
+ active=null;dimAdjust=false
+ snapChoices=linearModes.includes(mode)&&!exact?collectSnaps(raw):[]
+ if(['일괄 선','객체','폐합 면적'].includes(mode))return pickObject(raw)
+ if(mode==='면적'&&pts.length>=3&&(exact?dist(p,pts[0])===0:dist(raw,pts[0])*k<16))return finishMeasure()
+ if(pts.length&&!dist(pts.at(-1),p))return say('서로 다른 점을 선택하세요')
+ pts.push(p)
+ if(mode==='연속 길이')updateChainLayout()
+ if(mode==='좌표')return record({})
+ if(multiModes.includes(mode))return progress()
+ if(pts.length<2||(['각도','호 길이'].includes(mode)&&pts.length<3)){draw();return say(mode+' · '+pts.length+'점 선택 · '+hints[mode])}
+ let [a,b,c]=pts
+ if(mode==='각도')return record({angle:Math.acos(Math.cos(angle(sub(b,a))-angle(sub(c,a))))*180/Math.PI})
+ if(mode==='호 길이'){
+ let arc=arcThrough(a,b,c)
+ if(!arc){pts.pop();return say('일직선이 아닌 세 점을 지정하세요')}
+ return record(arc)
+ }
+ if(mode==='수평')pts[1]=[b[0],a[1]]
+ if(mode==='수직')pts[1]=[a[0],b[1]]
+ record({length:dist(...pts)})
+}
+function measureMenu(){
+ const options=[...kinds,'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
+ menu('측정',options,t=>{
+ if(kinds.includes(t)){select(t);return}
+ if(t==='치수 표시')return dimSettings()
+ if(t==='치수 DXF')return menu('치수만 DXF 저장',['전체 거리 기록','고정 기록만'],v=>dimExport(v==='고정 기록만'?records.filter(r=>r.pin):records),'거리·수평·수직·연속 길이를 원래 도면 좌표에 정렬 치수로 저장합니다. 배경 도형은 포함하지 않습니다.')
+ if(t==='블록 수량')return inventoryMenu()
+ if(t==='돋보기')return menu('돋보기 크기',['기본 108','중간 144','크게 180'],t=>{lensSize=Number(t.split(' ')[1]);keep();say('돋보기 '+lensSize+' px')})
+ if(t==='벽체 내역'){
+ const walls=records.filter(r=>r.height)
+ if(!walls.length)return say('벽체 측정 후 개구부 규격을 입력하세요')
+ const names=walls.map((r,i)=>(i+1)+'. '+r.name+' · '+number(netWall(r))+' ㎡')
+ return menu('문·창 자동 차감',names,t=>enterOpenings(walls[names.indexOf(t)]),'벽체를 선택하고 문·창 규격을 입력하세요. 기존 차감값을 대체합니다.')
+ }
+ if(t==='스냅')return snapMenu()
+ if(t==='축척')return scaleMenu()
+ if(t==='정밀도')return menu('소수 자릿수',Array.from({length:7},(_,i)=>i+'자리'),v=>{digits=+v[0];refresh()})
+ if(t==='CSV 저장')return exportLog()
+ if(t==='통계')return stats()
+ listResults()
+ },(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개')
+ panel.classList.add('measure');Array.from(items.children).forEach(addGlyph)
+}
+function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
+function scaleMenu(){
+ menu('축척 및 단위',['mm','cm','m','두 점 거리 보정','표시 단위 전환','배율 입력'],t=>{
+ let u=sourceUnit,f=ratio
+ if(t==='표시 단위 전환'){if(!units)return say('먼저 단위를 지정하세요');meters=!meters;return refresh()}
+ if(t==='두 점 거리 보정'){
+ let r=records.slice().reverse().find(r=>r.type==='거리'&&r.length>0)
+ if(!r)return say('거리로 기준 구간을 측정한 뒤 다시 선택하세요')
+ let n=Number(prompt('최근 거리 «'+r.name+'» 의 실제 길이 (mm)'))
+ if(!Number.isFinite(n)||n<=0)return
+ u=u||1;f=n/(u*r.length)
+ }else if(t==='배율 입력'){
+ if(!u)return say('먼저 단위를 지정하세요')
+ f=Number(prompt('실제 길이 배율 (1:1 도면은 1)',String(f)))
+ }else{u={mm:1,cm:10,m:1000}[t];f=1}
+ if(!(u*f>0)||!Number.isFinite(u*f))return say('유효한 배율을 입력하세요')
+ if(records.some(r=>r.height&&r.length*u*f*r.height/1000<r.opening))return say('벽체 개구부가 전체 면적보다 커집니다')
+ if(records.length&&!confirm('기존 측정 기록도 새 축척으로 다시 계산합니다. 적용할까요?'))return
+ sourceUnit=u;ratio=f;units=u*f;refresh();window.dispatchEvent(new Event('axis-plan-change'))
+ },'현재 배율 '+fmt(ratio)+' · '+(units?'1 단위 = '+fmt(units)+' mm':'단위 미지정')+' · 좌표는 원본 좌표계로 표시합니다.')
+}
+function snapMenu(){
+ let names=snapKinds.map(s=>(enabled.has(s)?'✓ ':'○ ')+s)
+ menu('스냅 설정',names,t=>{let n=snapKinds[names.indexOf(t)];if(enabled.has(n))enabled.delete(n);else enabled.add(n);keep();snapMenu()},'접점은 첫 점에서 원·호로 그은 접선이 닿는 위치입니다. 원형을 유지한 호는 실제 곡선에 맞춥니다. 가상 교차는 주변 선분의 연장선을 사용합니다.')
+}
+function listResults(){
+ menu('측정 기록 · '+records.length,['통계','CSV 저장'],t=>t==='통계'?stats():exportLog(),!records.length?'아직 측정한 값이 없습니다.':bookKey&&!storeError?'같은 파일을 열면 기록이 복원됩니다.':'기록 보관은 JSON 사본 저장을 이용하세요.')
+ for(let r of [...records].reverse()){
+ let el=document.createElement('button');el.className='entry';el.textContent=(r.pin?'◆ ':'')+r.name+'\n'+describe(r);el.onclick=()=>recordMenu(r);items.append(el)
+ }
+}
+function recordMenu(r){
+ let options=['위치 보기',...(editableKinds.includes(r.type)?['측정점 수정']:[]),...(r.height?['문·창 차감']:[]),r.pin?'고정 해제':'도면에 고정','이름 변경','메모',...(linearModes.includes(r.type)?['스냅 후보','실측 비교','치수선 자동 배치','치수 DXF']:[]),...(r.area!=null?[r.minus?'면적 더하기':'면적 빼기']:[]),'목록','삭제']
+ menu(r.name,options,t=>{
+ if(t==='목록')return listResults()
+ if(t==='스냅 후보')return resultSnaps(r)
+ if(t==='실측 비교')return compareActual(r)
+ if(t==='치수 DXF')return dimExport([r])
+ if(t==='치수선 자동 배치'){select('이동',false);delete r.offsets;captureDimensionLayout(r);active=r;return refresh()}
+ if(t==='측정점 수정')return pointMenu(r)
+ if(t==='문·창 차감')return enterOpenings(r)
+ if(t==='위치 보기'){
+ select('이동');active=r;autoFit=false
+ let b=bounds(),rad=r.circle?r.radius:0
+ for(let [a,y] of r.points)grow(b,a-rad,y-rad,a+rad,y+rad)
+ if(b[0]!==b[2]||b[1]!==b[3])k=.7*Math.min(W/(b[2]-b[0]||1),H/(b[3]-b[1]||1))
+ x=W/2-(b[0]+b[2])*k/2;y=H/2+(b[1]+b[3])*k/2
+ draw();return say(describe(r))}
+ if(t==='삭제'){if(!confirm('이 기록을 삭제할까요?'))return listResults();records=records.filter(o=>o!==r);if(active===r){active=null}}
+ else if(t==='이름 변경')r.name=prompt('측정 이름',r.name)?.trim()||r.name
+ else if(t==='메모')r.note=prompt('메모',r.note)??r.note
+ else if(t.startsWith('면적'))r.minus=!r.minus
+ else r.pin=!r.pin
+ refresh();listResults()
+ },[describe(r),r.height?'높이 '+r.height+' m · 개구부 '+r.opening+' ㎡':'',r.segments?.map((n,i)=>(i+1)+'구간 '+len(n)).join(' / '),openingLabel(r),r.note].filter(Boolean).join('\n'))
+}
+function stats(){
+ let lengths=records.filter(r=>r.length!=null&&!r.height).map(r=>r.length)
+ let lines=['총 '+records.length+'개','길이 합계 '+len(sum(lengths))]
+ if(lengths.length)lines.push('평균 '+len(sum(lengths)/lengths.length)+' · 최소 '+len(Math.min(...lengths))+' · 최대 '+len(Math.max(...lengths)))
+ lines.push('순면적 '+areaText(sum(records.map(r=>(r.area||0)*(r.minus?-1:1)))),'둘레 합계 '+len(sum(records.map(r=>r.perimeter||0))),'벽체 길이 '+len(sum(records.filter(r=>r.height).map(r=>r.length))),'벽체 순면적 '+number(sum(records.filter(r=>r.height).map(netWall)))+' ㎡')
+ for(let kind of kinds){let n=records.filter(r=>r.type===kind).length;if(n)lines.push(kind+'   '+n+'개')}
+ menu('측정 통계',['목록','CSV 저장'],t=>t==='목록'?listResults():exportLog(),lines.join('\n'))
+}
+ function csvCell(v){
+ let s=String(v??'');if(typeof v==='string'&&/^\s*[=+@-]/.test(s))s="'"+s
+ return '"'+s.replace(/"/g,'""')+'"'
+ }
+function openingLabel(r){
+ return Array.isArray(r.openings)?r.openings.filter(Array.isArray).map(a=>a.join('×')).join(' / '):''
+}
+function csvText(){
+ let header=['번호','도구','명칭','길이','둘레','면적(부호 포함)','길이 단위','면적 단위','평','각도','반지름','높이(m)','개구부(㎡)','벽체 순면적(㎡)','X(원본)','Y(원본)','레이어','구간별 길이','메모','mm/도면단위','같은 레이어·규격 수','개구부 규격(mm × mm × 개)','벽체 총면적(㎡)','실측(mm)','실측 − 설계(mm)']
+ let L=n=>n==null?'':number(n*(units||1)/(units&&meters?1000:1))
+ let data=records.map((r,i)=>{
+ let a=r.area==null?null:r.area*(r.minus?-1:1)*(units?units**2/1e6:1)
+ return [i+1,r.type,r.name,L(r.length),L(r.perimeter),a==null?'':number(a),units?(meters?'m':'mm'):'도면 단위',units?'㎡':'제곱 도면 단위',units&&a!=null?number(a*.3025):'',r.angle==null?'':number(r.angle),L(r.radius),r.height,r.opening,r.height?number(netWall(r)):'',...r.points[0],r.layer,r.segments?.map(L).join(' / '),r.note,units||'',r.similar,openingLabel(r),r.height?number(r.length*units*r.height/1000):'',r.actualMM,units&&Number.isFinite(r.actualMM)?fmt(r.actualMM-r.length*units):'']
+ })
+ return '\uFEFF'+[header,...data].map(row=>row.map(csvCell).join(',')).join('\r\n')
+}
+function exportLog(){
+ if(!records.length)return say('먼저 측정값을 기록하세요')
+ saveBytes('csv',new TextEncoder().encode(csvText()))
+}
+function guidePath(vs,closed,pairs){
+ g.beginPath()
+ vs.forEach((q,i)=>{let [a,b]=screen(q);if(!i||pairs&&i%2===0)g.moveTo(a,b);else g.lineTo(a,b)})
+ if(closed)g.closePath()
+}
+function badge(str,q){
+ let [a,b]=screen(q)
+ if(a<0||b<0||a>W||b>H)return
+ g.font='bold 12px system-ui'
+ const lines=g.measureText(str).width+16>W?str.split(' · '):[str]
+ const w=Math.min(W-2,Math.max(...lines.map(t=>g.measureText(t).width))+14),h=18*lines.length+6
+ const left=Math.max(1,Math.min(W-w-1,a-w/2)),top=Math.max(2,Math.min(H-h-2,b-h-8))
+ g.fillStyle='#0b413f';g.fillRect(left,top,w,h);g.fillStyle='#a3ffec'
+ lines.forEach((t,i)=>g.fillText(t,left+7,top+16+i*18,Math.max(1,w-14)))
+}
+function measureOverlay(){
+ let occupied
+ dimGrips=[];dimButtons();quantityMarks()
+ g.save();g.lineWidth=2;g.strokeStyle='#57f4d2'
+ for(let r of records){
+ if(!(r.pin||r===active))continue
+ if(linearModes.includes(r.type)&&r.points.length>=2){renderDimensions(r,dimensionStyle.screen?(occupied??=dimensionObstacles()):null);continue}
+ let v=r.points
+ if(r.circle){g.beginPath();g.arc(...screen(v[0]),r.radius*k,0,2*Math.PI)}
+ else if(r.angle!=null)guidePath([v[1],v[0],v[2]])
+ else guidePath(v,r.closed,r.pairs)
+ if(r.area!=null){g.fillStyle=r.minus?'#ff776544':'#47e4c637';g.fill()}
+ g.stroke()
+ let center=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
+ if(r.type==='좌표'){g.fillStyle='#56f4d3';g.fillRect(...sub(screen(center),[3,3]),6,6)}
+ badge(r.area!=null?describe(r):r.height?number(netWall(r))+' ㎡':describe(r).split(' · ')[0],center)
+ }
+ if(mode==='일괄 선')for(let i of batch){let o=rows[i];guidePath([o.p,o.q]);g.stroke();badge(len(dist(o.p,o.q)),mul(add(o.p,o.q),.5))}
+ if(mode==='면적'&&pts.length>=3){guidePath(pts,true);g.fillStyle='#47e4c632';g.fill()}
+ if(mode==='연속 길이'&&pts.length>1)renderDimensions({points:pts,dimLayout:chainLayout},dimensionStyle.screen?(occupied??=dimensionObstacles()):null)
+ if(mode==='벽체')segments(pts).forEach((v,i)=>badge(len(v),mul(add(pts[i],pts[i+1]),.5)))
+ if(correction){
+ const v=correction.r.points
+ badge('수정 '+(correction.i+1),v[correction.i])
+ }
+ g.restore()
+}
+const glyphs=[
+'M3 12h18M3 7v10M21 7v10M7 9l-3 3 3 3M17 9l3 3-3 3',
+'M3 17L9 6l6 10 6-9M2 16h2v2H2zM8 5h2v2H8zM14 15h2v2h-2zM20 6h2v2h-2z',
+'M3 5h18M3 11h11M3 17h7M16 17h6m-3-3v6',
+'M3 8l12-5 6 6v11H3zM4 14l9-9M6 20L19 7M13 20l8-8',
+'M3 7l14-4v14L3 21zM7 6v14M21 4v13m-2-11 2-2 2 2m-4 9 2 2 2-2',
+'M12 2v6m0 8v6M2 12h6m8 0h6M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M11 12h2',
+'M3 19A16 16 0 0 1 19 3M3 19h16V3M2 18h2v2H2zM18 2h2v2h-2z',
+'M3 3h12v12H3zM21 15a6 6 0 1 1-12 0 6 6 0 1 1 12 0',
+'M21 19H3L15 4M11 9a13 13 0 0 1 5 10',
+'M2 12h20M6 8l-4 4 4 4M18 8l4 4-4 4',
+'M12 2v20M8 6l4-4 4 4M8 18l4 4 4-4',
+'M4 4h16v16H4zM8 12l3 3 5-6',
+'M3 16L16 3l5 5L8 21zM8 11l3 3M12 7l2 2M15 4l3 3',
+'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4M9 16v4',
+'M4 4v9a8 8 0 0 0 16 0V4h-5v9a3 3 0 0 1-6 0V4zM4 8h5m6 0h5',
+'M3 5h2M9 5h12M3 12h2M9 12h12M3 19h2M9 19h12',
+'M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z',
+'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5']
+glyphs.push('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3-3v7','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6M10 7v6','M3 21V4h18v17M8 21V9h8v12M3 21h18')
+glyphs.push('M3 4v16M21 4v16M2 16h20M1 18l4-4m14 4 4-4M9 9h6','M4 3h11l5 5v13H4zM14 3v6h6M12 11v7m-3-3 3 3 3-3')
+function addGlyph(el,i){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d',glyphs[i]);svg.append(path);el.prepend(svg)
+}
