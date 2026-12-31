@@ -225,7 +225,15 @@ function dimensionClearance(mid,u,v,span,labelWidth,ignore){
  if(col>=0&&col<cols&&row>=0&&row<rowsPerSide*2)grid[row*cols+col]=1
  }
  }
- for(const tile of tiles){
+ if(ignore?.sheetView){
+  const view=ignore.sheetView,origin=sheetToModel(view,center)
+  const range=Math.hypot(rx,ry)*view.viewHeight/view.height
+  nearby(origin,range,o=>{
+   if(o.q)mark(modelToSheet(view,o.p),modelToSheet(view,o.q))
+  })
+  for(const tile of paperIndex().tiles)if(intersects(tile.bb,l,b,r,t))
+   for(const i of tile.indices){const o=paper.rows[i];if(o.q)mark(o.p,o.q)}
+ }else for(const tile of tiles){
  if(!intersects(tile.bb,l,b,r,t))continue
  for(const index of tile.indices){
  const o=rows[index]
@@ -239,7 +247,7 @@ function dimensionClearance(mid,u,v,span,labelWidth,ignore){
  }
  // Include previously pinned dimension lines without feeding this record
  // back into its own automatic placement.
- for(const rec of records){
+ for(const rec of ignore?.sheetView?[]:records){
  if(rec===ignore||!rec.pin||!linearModes.includes(rec.type))continue
  for(let j=1;j<rec.points.length;j++){
  const a=rec.points[j-1],z=rec.points[j],n=dist(a,z)
@@ -264,7 +272,7 @@ function dimensionClearance(mid,u,v,span,labelWidth,ignore){
  }
  let preferred=0
  if(plus!==minus)preferred=plus>minus?-1:1
- else if(Number.isFinite(mainExtent?.[0])){
+ else if(!ignore?.sheetView&&Number.isFinite(mainExtent?.[0])){
  // A simple empty rectangle can have no other geometry in the strip.
  const dx=(mainExtent[0]+mainExtent[2])/2-center[0]
  const dy=center[1]-(mainExtent[1]+mainExtent[3])/2
@@ -351,12 +359,12 @@ function captureDimensionLayout(r,previous){
  }finally{g.restore()}
  r.dimLayout=layout
 }
-function distanceDimension(p,q,occupied,manual,layout,index){
+function distanceDimension(p,q,occupied,manual,layout,index,actual){
  const f=dimensionFrame(p,q)
  if(!f)return
  const {a,b,u,v,sign,n}=f
  const {size,width:stroke,color}=dimensionStyle
- const label=dimensionText(n)
+ const label=dimensionText(actual??n)
  let d,localX,localY,width,mid,scale=1,span=f.span
  g.save()
  if(occupied){

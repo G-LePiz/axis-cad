@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.55.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.55.1',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))
@@ -276,6 +276,14 @@ function extras(l,d,r,t,object){
  vs.forEach(([a,b],i)=>{if(!i)o.path.moveTo(a-o.box[0],b-o.box[1]);else o.path.lineTo(a-o.box[0],b-o.box[1])})
  o.path.closePath()
  }
+ // Keep precise corners after the nested path arrays are released.
+ const count=o.loops.reduce((n,ring)=>n+ring.length,0)
+ if(count<=4096){
+  const coords=new Float64Array(count*2)
+  let i=0
+  for(const ring of o.loops)for(const [u,v] of ring){coords[i++]=u;coords[i++]=v}
+  Object.defineProperty(o,'snapVertices',{value:coords,configurable:true})
+ }
  o.loops=null
  }
  g.save();g.translate(x+o.box[0]*k,y-o.box[1]*k);g.scale(k,-k)
@@ -435,7 +443,17 @@ function paperTap(raw,exact,hit){
   }
  }
  const value=rect?rectText(paperStart.point,point):len(length)
- paperMarks.push({id:v.viewportId,a:paperStart.point,b:point,rect})
+ const mark={id:v.viewportId,a:paperStart.point,b:point,rect}
+ if(!rect){
+  const frame=dimensionFrame(modelToSheet(v,mark.a),modelToSheet(v,point))
+  g.save()
+  try{
+   const box=frame&&screenDimensionLayout(frame,dimensionText(length),[],null,{sheetView:v})
+   mark.unit=1/k
+   if(box)mark.offset=box.d*frame.sign/k
+  }finally{g.restore()}
+ }
+ paperMarks.push(mark)
  paperStart=null;paperFuture=[]
  draw();measureNotice(value);say('뷰 '+v.viewportId+' · '+value+(snapped?' · 스냅':''))
  storePaperMarks()
@@ -467,6 +485,7 @@ function paintPaperMarks(){
  measureUndo.disabled=!paperStart&&!paperMarks.length;measureRedo.disabled=!paperFuture.length
  g.save()
  g.lineWidth=1.6;g.strokeStyle=dimensionStyle.color;g.fillStyle='#54f6db'
+ const occupied=[]
  for(const mark of paperMarks){
   const v=paper.views.find(v=>v.viewportId===mark.id)
   if(!v||!visibleViewport(v))continue
@@ -475,9 +494,13 @@ function paintPaperMarks(){
    const [u,w]=mark.a,[r,t]=mark.b
    guidePath([mark.a,[r,w],mark.b,[u,t]].map(q=>modelToSheet(v,q)),true)
    g.save();g.fillStyle='#47e4c633';g.fill();g.strokeStyle='#47e4c6';g.stroke();g.restore()
-  }else{g.beginPath();g.moveTo(...screen(a));g.lineTo(...screen(b));g.stroke()}
+  }else{
+   const layout={segments:[{unit:mark.unit,offset:mark.offset}]}
+   distanceDimension(a,b,dimensionStyle.screen||!mark.unit?occupied:null,null,layout,0,dist(mark.a,mark.b))
+   continue
+  }
   for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
-  g.save();badge(mark.rect?rectText(mark.a,mark.b):len(dist(mark.a,mark.b)),mul(add(a,b),.5));g.restore()
+  g.save();badge(rectText(mark.a,mark.b),mul(add(a,b),.5));g.restore()
  }
  if(paperStart){g.beginPath();g.arc(...screen(modelToSheet(paperStart.v,paperStart.point)),5,0,2*Math.PI);g.fill()}
  g.restore()

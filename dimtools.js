@@ -169,8 +169,9 @@ function dimensionDXF(list){
  })
 }
 function showSegment(q){
- const first=pts.at(-1)
- if(!first||!linearModes.includes(mode)||correction){liveSegment.hidden=true;return}
+ const sheet=paperStart&&mode==='배치 거리'
+ const first=sheet?modelToSheet(paperStart.v,paperStart.point):pts.at(-1)
+ if(!first||(!sheet&&!linearModes.includes(mode))||correction){liveSegment.hidden=true;return}
  const a=screen(first),b=screen(q)
  if(mode==='수평')b[1]=a[1]
  if(mode==='수직')b[0]=a[0]

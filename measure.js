@@ -74,7 +74,7 @@ function snapPoint(p,origin,view=null){
   const sheet=modelToSheet(view,q)
   if(!pointInView(view,sheet)||paper.views.some(v=>v!==view&&pointInView(v,sheet)))return
  }
- const score=d*scale+layerBias+({끝점:0,교차점:3,수직점:6,중점:8,중심:9,최근접:15}[name]??10)
+ const score=d*scale+(d*scale<.01?-5:layerBias)+({끝점:0,교차점:3,수직점:6,중점:8,중심:9,최근접:15}[name]??10)
  if(snapCollect){
   const prev=snapCollect.find(o=>Math.abs(o.q[0]-q[0])*scale<.25&&dist(o.q,q)*scale<.25)
   if(prev){if(score<prev.score)Object.assign(prev,{q,name,d,score})}
@@ -141,6 +141,43 @@ function snapPoint(p,origin,view=null){
  if(d<closeD&&withinArc(curve,q)){closest=q;closeD=d}
  }
  })
+ if(view&&enabled.has('끝점')){
+  // Paper overlays are indexed separately. Accept only vertices in this viewport.
+  layerBias=0
+  const center=modelToSheet(view,p),r=magnet.radius/k
+  const index=paperIndex()
+  for(const tile of index.tiles){
+   if(!intersects(tile.bb,center[0]-r,center[1]-r,center[0]+r,center[1]+r))continue
+   for(const i of tile.indices){
+    const o=index.rows[i]
+    if(!o.q||o.text)continue
+    const arc=o[arcPart]
+    if((!arc||arc.parts[0]===o)&&dist(center,o.p)<=r)offer(sheetToModel(view,o.p),'끝점')
+    if((!arc||arc.parts.at(-1)===o)&&dist(center,o.q)<=r)offer(sheetToModel(view,o.q),'끝점')
+   }
+  }
+  if(showFills){
+   layerBias=2
+   for(const scene of [currentScene,paper]){
+    const local=scene===paper?center:p,range=scene===paper?r:radius
+    for(const f of scene.fills){
+     if(!f.box||!intersects(f.box,local[0]-range,local[1]-range,local[0]+range,local[1]+range)||hidden.has(f.l)||f.invisible)continue
+     if(scene!==paper&&frozen.has(scene.styles[f.s]?.handle))continue
+     let blocked=false
+     for(let n=f.block;n!=null&&n>=0&&scene.instances[n];n=scene.instances[n].parent){
+      const parent=scene.instances[n]
+      if(parent.invisible||hidden.has(parent.layer)||scene!==paper&&frozen.has(parent.layerHandle)){blocked=true;break}
+     }
+     if(blocked)continue
+     const offerVertex=q=>{if(dist(local,q)<=range)offer(scene===paper?sheetToModel(view,q):q,'끝점')}
+     if(f.loops)for(const ring of f.loops)for(const q of ring)offerVertex(q)
+     const coords=f.snapVertices
+     if(coords)for(let i=0;i<coords.length;i+=2)
+      if(Math.abs(coords[i]-local[0])<=range)offerVertex([coords[i],coords[i+1]])
+    }
+   }
+  }
+ }
  layerBias=0
  if(!view&&enabled.has('중심'))for(let center of arcCenters)if(!hidden.has(center.l))offer(center.p,'중심')
  if(lines.length>32)lines=lines.sort((a,b)=>a.d-b.d).slice(0,32)
