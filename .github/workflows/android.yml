@@ -1,0 +1,86 @@
+name: Android
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: scratch/cad
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and test without signing credentials
+        working-directory: scratch/cad
+        run: |
+          set -eu
+          mkdir -p ../sdk
+          curl -fsSL https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o ../sdk/ecj.jar
+          echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ../sdk/ecj.jar' | sha256sum -c
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          export TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          npm ci --ignore-scripts
+          python -m pip install wasmtime==36.0.0
+          python build.py
+          bash apk.sh --unsigned
+          javac --release 8 -d out/tests ReleaseNotice.java ReleaseNoticeTest.java
+          java -cp out/tests local.fieldcad.editor.ReleaseNoticeTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: |
+            scratch/cad/out/unsigned.apk
+            FieldCAD.html
+          retention-days: 3
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'G-LePiz/axis-cad' && vars.AXIS_CI_RELEASE == 'true'
+    environment: release
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: scratch/cad
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+          path: .
+      - run: sdkmanager "build-tools;35.0.0"
+      - name: Sign protected release
+        working-directory: scratch/cad
+        env:
+          AXIS_KEY_BASE64: ${{ secrets.AXIS_KEY_BASE64 }}
+          AXIS_STORE_PASS: ${{ secrets.AXIS_STORE_PASS }}
+        run: |
+          set -eu
+          umask 077
+          mkdir -p ../../shared
+          version=$(awk 'NR==1 {print $1}' public-summary.txt)
+          test "v$version" = "$GITHUB_REF_NAME"
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$AXIS_KEY_BASE64" | base64 --decode > "$key"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$key" --ks-pass env:AXIS_STORE_PASS --out "../../shared/AXIS-CAD-$version.apk" out/unsigned.apk
+      - name: Publish verified assets
+        working-directory: scratch/cad
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: TOOLS="$ANDROID_HOME/build-tools/35.0.0" python3 github_release.py --publish
