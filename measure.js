@@ -278,6 +278,7 @@ function stepMeasure(redo){
 }
 function record(data){
  let r={type:mode,name:mode+' '+(records.length+1),note:'',pin:false,points:pts.slice(),...data}
+ if(r.area!=null||r.height)r.areaUnit??=1/k
  if(r.type==='연속 길이'&&chainLayout)r.dimLayout={...chainLayout,segments:chainLayout.segments.slice(0,r.points.length-1)}
  else if(linearModes.includes(r.type))captureDimensionLayout(r)
  r.pin=true;measureFuture.length=0;measuredNow.push(r)
@@ -535,7 +536,8 @@ function measureOverlay(){
  g.stroke()
  let center=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
  if(r.type==='좌표'){g.fillStyle='#56f4d3';g.fillRect(...sub(screen(center),[3,3]),6,6)}
- badge(r.area!=null?describe(r):r.height?netWall(r).toFixed(2)+' ㎡':describe(r).split(' · ')[0],center)
+ if(r.height)areaBadge(netWall(r).toFixed(2)+' ㎡',center,areaLabelUnit(r.areaUnit,v))
+ else badge(describe(r).split(' · ')[0],center)
  }
  if(mode==='일괄 선')for(let i of batch){let o=rows[i];guidePath([o.p,o.q]);g.stroke();badge(len(dist(o.p,o.q)),mul(add(o.p,o.q),.5))}
  if(mode==='면적'&&pts.length>=3){guidePath(pts,true);g.fillStyle='#47e4c632';g.fill();const live=pts.length<=300&&polygon(pts);if(live)badge(areaText(live.area),pts.at(-1))}
@@ -593,6 +595,29 @@ function traceMeasure(r,undoing=false){
 
 const roomColors={'민트':'#47e4c6','하늘':'#60bcff','노랑':'#ffcb51','보라':'#cb97ff'}
 function roomColor(r){return r.minus?'#ff7765':roomColors[r.tint]||roomColors.민트}
+// Stored in the drawing space used by screen(). Legacy records derive a
+// deterministic size from their footprint, independent of the opening zoom.
+function areaLabelUnit(saved,points,radius=0){
+ if(Number.isFinite(saved)&&saved>0)return saved
+ const box=bounds()
+ for(const [x,y] of points)grow(box,x,y,x,y)
+ return Math.max(box[2]-box[0],box[3]-box[1],2*radius)/320||1
+}
+function areaBadge(text,point,unit){
+ const scale=dimensionStyle.screen?1:k*unit
+ if(!(scale>0&&Number.isFinite(scale)))return
+ const [x,y]=screen(point)
+ g.save()
+ g.font='bold 12px system-ui'
+ const w=g.measureText(text).width+14
+ if(x+w*scale/2>=0&&x-w*scale/2<=W&&y-8*scale>=0&&y-32*scale<=H){
+  g.translate(x,y);g.scale(scale,scale)
+  g.textAlign='center';g.textBaseline='middle'
+  g.fillStyle='#0b413f';g.fillRect(-w/2,-32,w,24)
+  g.fillStyle='#a3ffec';g.fillText(text,0,-20)
+ }
+ g.restore()
+}
 function roomLabels(r){
  const v=r.points
  let c=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
@@ -605,10 +630,11 @@ function roomLabels(r){
   xs.sort((a,b)=>a-b)
   for(let i=0,w=0;i+1<xs.length;i+=2)if(xs[i+1]-xs[i]>w){w=xs[i+1]-xs[i];c[0]=xs[i]+w/2}
  }
- badge((r.minus?'− ':'')+areaText(r.area),c)
+ const unit=areaLabelUnit(r.areaUnit,v,r.radius)
+ areaBadge((r.minus?'− ':'')+areaText(r.area),c,unit)
  if(r.rect)for(let i=0;i<2;i++){
   const a=v[i],b=v[i+1]
-  if(dist(a,b)*k>120)badge(len(dist(a,b)),mul(add(a,b),.5))
+  if(dist(a,b)/unit>120)areaBadge(len(dist(a,b)),mul(add(a,b),.5),unit)
  }
 }
 function roomContains(v,[x,y]){
@@ -619,10 +645,10 @@ function roomContains(v,[x,y]){
  }
  return inside
 }
-function saveRoom(points,rect=false){
+function saveRoom(points,rect=false,areaUnit=1/k){
  const data=polygon(points)
  if(!data)return say('경계를 확인하세요')
- record({...data,type:'면적',name:'공간 '+(records.length+1),points,rect})
+ record({...data,type:'면적',name:'공간 '+(records.length+1),points,rect,areaUnit})
 }
 function pairRoom(first){
  const lines=records.filter(r=>['거리','수평','수직'].includes(r.type)&&r.length>0&&r!==first)
@@ -834,7 +860,7 @@ function offerAutoArea(entry,view){
  const points=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]
  const outline=view?points.map(q=>modelToSheet(view,q)):points
  if(view&&outline.some(q=>!pointInView(view,q)||paper.views.some(other=>other!==view&&pointInView(other,q))))return
- areaDraft={view,points,outline,w,h,units,entry,prior:prior.entry}
+ areaDraft={view,points,outline,w,h,units,areaUnit:1/k,entry,prior:prior.entry}
  const values=areaText(w*h).split(' · ')
  const main=document.createElement('strong'),subValue=document.createElement('small')
  main.textContent=values[0];subValue.textContent=values[1]
@@ -866,19 +892,19 @@ function paintAutoArea(){
  guidePath(outline,true)
  g.fillStyle='#4ae8c836';g.fill()
  g.strokeStyle='#58f1d2';g.lineWidth=2;g.setLineDash([7,4]);g.stroke()
- badge(areaText(w*h),mul(add(outline[0],outline[2]),.5))
+ areaBadge(areaText(w*h),mul(add(outline[0],outline[2]),.5),areaDraft.areaUnit)
  g.restore()
 }
 document.getElementById('areaDismiss').onclick=()=>{resetAutoArea();draw();say('거리 기록 유지 · 미리보기 닫힘')}
 document.getElementById('areaConfirm').onclick=()=>{
  if(!validAutoArea()){resetAutoArea();return draw()}
- const {points,view,w,h}=areaDraft
+ const {points,view,w,h,areaUnit}=areaDraft
  resetAutoArea()
  if(view){
-  paperMarks.push({id:view.viewportId,a:points[0],b:points[2],rect:true})
+  paperMarks.push({id:view.viewportId,a:points[0],b:points[2],rect:true,areaUnit})
   paperFuture=[];draw();say('배치 면적 '+areaText(w*h));storePaperMarks()
  }else{
-  saveRoom(points,true)
+  saveRoom(points,true,areaUnit)
   say('면적 저장 · '+areaText(w*h))
  }
 }
