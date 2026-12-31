@@ -43,6 +43,60 @@ public class Main extends Activity {
  }
  String webVersion="?";
  ValueCallback<Uri[]> callback;
+ private volatile String recentChoice="";
+ private volatile Uri selectedDocument;
+ private final java.util.Map<String,Uri> documentPicks=new java.util.LinkedHashMap<>();
+ private synchronized String claimDocument(){
+  if(selectedDocument==null)return "";
+  String id=java.util.UUID.randomUUID().toString();
+  documentPicks.put(id,selectedDocument);
+  selectedDocument=null;
+  if(documentPicks.size()>12)documentPicks.remove(documentPicks.keySet().iterator().next());
+  return id;
+ }
+ private synchronized void rememberDocument(String id,String name,long size){
+  Uri uri=documentPicks.remove(id);
+  if(uri==null||name==null||!name.toLowerCase(java.util.Locale.ROOT).matches(".*[.](dwg|skp)"))return;
+  SharedPreferences prefs=getSharedPreferences("documents",MODE_PRIVATE);
+  try{
+   org.json.JSONArray old=new org.json.JSONArray(prefs.getString("items","[]"));
+   getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+   org.json.JSONArray list=new org.json.JSONArray();
+   list.put(new org.json.JSONObject().put("uri",uri.toString()).put("name",name).put("size",size).put("time",System.currentTimeMillis()));
+   for(int i=0;i<old.length();i++){
+    org.json.JSONObject item=old.getJSONObject(i);
+    Uri previous=Uri.parse(item.getString("uri"));
+    if(uri.equals(previous))continue;
+    if(list.length()<12)list.put(item);
+    else try{getContentResolver().releasePersistableUriPermission(previous,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+   }
+   prefs.edit().putString("items",list.toString()).apply();
+  }catch(Exception ignored){}
+ }
+ private void reopen(String choice,ValueCallback<Uri[]> cb){
+  new Thread(()->{
+   Uri match=null;
+   try{
+    org.json.JSONArray items=new org.json.JSONArray(getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]"));
+    for(int i=0;i<items.length();i++){
+     if(!choice.equals(items.getJSONObject(i).getString("uri")))continue;
+     Uri uri=Uri.parse(choice);
+     try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(uri,"r")){
+      if(fd!=null)match=uri;
+     }
+     break;
+    }
+   }catch(Exception ignored){}
+   final Uri result=match;
+   runOnUiThread(()->{
+    if(callback!=cb||!isEditorAvailable())return;
+    callback=null;
+    selectedDocument=result;
+    cb.onReceiveValue(result==null?null:new Uri[]{result});
+    if(result==null)notice("파일을 다시 선택하세요. 위치나 접근 권한이 변경되었을 수 있어요.");
+   });
+  },"AXIS-recent").start();
+ }
  byte[] pending;
  private final long[] frameTimes=new long[240];
  private int frames=0;
@@ -140,11 +194,19 @@ public class Main extends Activity {
    public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams p){
     if(callback!=null)callback.onReceiveValue(null);
     callback=cb;
+    selectedDocument=null;
+    String choice=recentChoice;
+    recentChoice="";
+    if(!choice.isEmpty()){reopen(choice,cb);return true;}
     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true),1);
     return true;
    }
   });
   web.addJavascriptInterface(new Object(){
+   @JavascriptInterface public String recentFiles(){return getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]");}
+   @JavascriptInterface public void chooseRecent(String uri){recentChoice=uri==null?"":uri;}
+   @JavascriptInterface public String claimFile(){return claimDocument();}
+   @JavascriptInterface public void rememberFile(String id,String name,long size){rememberDocument(id,name,size);}
    @JavascriptInterface public int installedBuild(){return appBuild();}
    @JavascriptInterface public void requestVersion(){requestLaunchNotice();}
    @JavascriptInterface public void openUpdates(int request){runOnUiThread(()->updates.check(request));}
@@ -289,7 +351,7 @@ public class Main extends Activity {
   if(code==UpdateFlow.SETTINGS){updates.afterSettings();return;}
   Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;
   if(code==3&&uri!=null&&"content".equals(uri.getScheme()))loadPdf(uri,pdfPage);
-  if(code==1&&callback!=null){callback.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);callback=null;}
+  if(code==1&&callback!=null){selectedDocument=uri;callback.onReceiveValue(uri!=null&&"content".equals(uri.getScheme())?new Uri[]{uri}:null);callback=null;}
   if(code==2){
    final byte[] data=pending;pending=null;
    if(uri==null){notice("저장을 취소했습니다.");return;}

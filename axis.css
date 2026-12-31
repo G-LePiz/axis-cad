@@ -222,3 +222,30 @@ body.paired #settingsBtn{padding:0}
  #panel.startMenu #items svg{display:none}
  #panel:is(.startMenu,.settingsMenu){max-height:94dvh}
 }
+
+#fileHome:not([hidden]){
+ position:fixed;inset:0;z-index:15;overflow:auto;background:#0b1323;color:#edf5ff;
+ padding:clamp(16px,4vw,36px);touch-action:pan-y
+}
+#fileHome main{max-width:780px;margin:auto}
+#fileHome .homeTop,#homeBrand strong{display:flex;align-items:center;gap:8px}
+#homeBrand{margin-right:auto}
+#homeBrand strong{color:white;font-size:18px;letter-spacing:0}
+#fileHome button{height:auto;min-height:46px;background:transparent;color:#bad0e9;font-size:14px;padding:8px}
+#fileHome #homeSettings{width:44px}
+#fileHome h1{margin:36px 0 18px;font-size:25px}
+#fileHome h2{margin:32px 0 14px;font-size:17px}
+.homeChoices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#fileHome .homeChoices button{display:grid;gap:5px;text-align:left;padding:18px;border:1px solid #365da0;border-radius:18px;background:linear-gradient(135deg,#1a4084,#132744);color:white;font-size:21px}
+#fileHome #homeSkp{background:linear-gradient(135deg,#10464d,#12293b);border-color:#236060}
+#fileHome .homeChoices svg{width:48px;height:48px;margin:0 0 14px;color:#9bc5ff;stroke-width:1}
+#fileHome #homeSkp svg{color:var(--mint)}
+#fileHome small{display:block;font-size:13px;color:#b2c6df;font-weight:400}
+#homeHint{color:#ffc899}
+#homeList{color:#a3b9d5;line-height:1.6;font-size:14px}
+#fileHome #homeList button{display:flex;width:100%;align-items:center;gap:14px;text-align:left;padding:14px 0;border-top:1px solid #253752;border-radius:0;color:white}
+#homeList b{flex:none;padding:12px 8px;background:#1b3564;border-radius:10px;color:#afd1ff}
+#homeList b.skp{color:var(--mint);background:#123942}
+#homeList span{overflow-wrap:anywhere;white-space:normal}
+#homeList small{margin-top:5px}
+#fileHome button:active{opacity:.65}

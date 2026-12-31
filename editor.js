@@ -436,7 +436,21 @@ async function startDrawing(t){
  else if(t==='연습 도면')sample()
 }
 file.onchange=async()=>{
- let f=file.files[0];file.value='';if(f)await openFile(f)
+ const f=file.files[0]
+ file.value=''
+ if(!f)return
+ const format=homeFormat
+ homeFormat=''
+ if(format&&!f.name.toLowerCase().endsWith('.'+format)){
+  homeHint.textContent=format.toUpperCase()+' 파일을 선택하세요.'
+  return
+ }
+ if(window.Device?.claimFile)fileTokens.set(f,Device.claimFile())
+ if(format==='skp'){
+  fileHome.hidden=true
+  space3d.addEventListener('close',showFileHome,{once:true})
+ }
+ await openFile(f)
 }
 async function openFile(f,recover=false){
  if(/\.(skp|glb)$/i.test(f.name)){
@@ -505,6 +519,8 @@ async function openFile(f,recover=false){
  }
  await loadStage(100,'열기 완료')
  telemetry.ms=performance.now()-telemetry.started
+ fileHome.hidden=true
+ rememberOpened(f)
  }catch(e){
  logIssue('열기',e);telemetry.ms=performance.now()-telemetry.started
  const report=f.name+'\n'+errorReport()
@@ -551,4 +567,50 @@ function saveBytes(ext,bytes){
  let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([bytes]));link.download='AXIS-CAD-'+Date.now()+'.'+ext;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
  }
  say('사본 저장 요청 · 저장 위치를 확인하세요')
+}
+
+const fileTokens=new WeakMap()
+let homeFormat=''
+function rememberOpened(f){
+ const token=fileTokens.get(f)
+ if(!token)return
+ fileTokens.delete(f)
+ Device.rememberFile(token,f.name,f.size)
+}
+function pickHomeFile(format,uri=''){
+ homeFormat=format
+ homeHint.textContent=''
+ Device.chooseRecent(uri)
+ file.click()
+}
+function showFileHome(){
+ homeFormat=''
+ fileHome.hidden=false
+ homeList.replaceChildren()
+ const files=JSON.parse(Device.recentFiles()).filter(item=>/\.(dwg|skp)$/i.test(item.name))
+ for(const item of files){
+  const format=item.name.slice(-3).toLowerCase()
+  const row=document.createElement('button')
+  const badge=document.createElement('b')
+  badge.textContent=format.toUpperCase()
+  badge.className=format
+  const name=document.createElement('span')
+  name.textContent=item.name
+  const meta=document.createElement('small')
+  meta.textContent=new Date(item.time).toLocaleDateString('ko-KR')+'  ·  '+(item.size/1e6).toFixed(1)+' MB'
+  name.append(meta)
+  row.append(badge,name)
+  row.onclick=()=>pickHomeFile(format,item.uri)
+  homeList.append(row)
+ }
+ if(!files.length)homeList.textContent='열어 본 DWG와 SKP 파일이 여기에 표시돼요.'
+}
+if(window.Device?.recentFiles){
+ homeBrand.append(document.querySelector('header strong').cloneNode(true))
+ homeSettings.append(settingsBtn.querySelector('svg').cloneNode(true))
+ homeSettings.onclick=()=>settingsBtn.click()
+ homeDwg.onclick=()=>pickHomeFile('dwg')
+ homeSkp.onclick=()=>pickHomeFile('skp')
+ homeEditor.onclick=()=>{homeFormat='';fileHome.hidden=true}
+ showFileHome()
 }
