@@ -95,7 +95,7 @@ public class Main extends Activity {
    public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
     editorGone=true;frame.removeView(view);view.destroy();callback=null;
     if(!isFinishing()&&!isDestroyed()){
-     notice("화면이 종료되어 앱을 다시 엽니다. 열기에서 자동 저장 복구를 선택하세요.");
+     notice("화면이 종료되어 앱을 다시 엽니다. 설정에서 자동 저장 복구를 선택하세요.");
      recreate();
     }
     return true;

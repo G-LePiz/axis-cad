@@ -25,7 +25,7 @@ const fs=require('node:fs')
    return !await openCache.get('dwg/0')&&(await openCache.get('dwg/2')).i===2
   }))
   const button=name=>p.getByRole('button',{name,exact:true}).click()
-  const settings=async action=>{await p.click('#openBtn');await button('열기 캐시');await button(action)}
+  const settings=async action=>{await p.click('#settingsBtn');await button('열기 캐시');await button(action)}
   await settings('끄고 캐시 삭제')
   await p.reload()
   assert.equal(await p.evaluate(()=>openCache.enabled),false)

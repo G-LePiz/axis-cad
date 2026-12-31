@@ -66,7 +66,7 @@ function select(m,repaint=true){
  say(m+' · '+(m==='이동'?'밀어 이동 · 두 번 탭 확대':m==='면적'?'꼭짓점을 찍고 첫 점을 다시 누르세요':m==='각도'?'꼭짓점 → 첫 방향 → 둘째 방향':m==='자르기'?'교차선까지 없앨 선 끝을 누르세요':tools[2].includes(m)?'대상 선택'+(m==='회전'?' · 중심점 기준':''):'점을 찍으세요 · 자동 스냅'))
 }
 function menu(title,options,action,hint=''){
- panel.classList.remove('measure','diagnosis');titleBox.textContent=title;items.replaceChildren();help.textContent=hint
+ panel.classList.remove('measure','diagnosis','startMenu','settingsMenu');titleBox.textContent=title;items.replaceChildren();help.textContent=hint
  for(let t of options){let b=document.createElement('button');b.textContent=t;b.onclick=()=>{panel.close();pulse();action(t)};items.append(b)}
  if(!panel.open)panel.showModal()
 }
@@ -115,9 +115,7 @@ Array.from(bar.children).forEach((b,i)=>b.onclick=()=>{
  else if(i<4)menu(b.textContent,tools[i],runTool)
  else if(i===4)layers()
  else if(i===5)fit()
- else menu('보기와 정밀 입력',['화면 설정',...updateActions(),'집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
- if(t==='앱 업데이트')return checkAppUpdate()
- if(t==='업데이트 알림')return updateNoticeSettings()
+ else menu('보기와 정밀 입력',['화면 설정','집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
  if(t==='화면 설정')return workspaceMenu()
  if(t==='집중 모드')return setFocus(true)
  if(t==='참조 비교')return referenceMenu()
@@ -367,24 +365,76 @@ async function checkAppUpdate(){
  if(dirty&&backupState.textContent==='자동 저장 실패')return say('먼저 편집한 도면의 사본을 저장하세요.')
  try{Device.openUpdates()}catch{say('업데이트 페이지를 열 수 없습니다.')}
 }
-openBtn.onclick=()=>menu('작업 시작',['기기 파일','3D 모델 열기 · SKP / GLB','새 도면','연습 도면','자동 저장 복구','복구본 삭제','열기 캐시',...updateActions()],async t=>{
- if(t==='열기 캐시')return openCache.settings()
+function menuIcon(path){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 24 24')
+ svg.setAttribute('aria-hidden','true')
+ const shape=document.createElementNS(svg.namespaceURI,'path')
+ shape.setAttribute('d',path)
+ svg.append(shape)
+ return svg
+}
+const appIcons={
+ '기기 파일':'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
+ '3D 모델 열기':'M12 2 2.8 7.2v9.6L12 22l9.2-5.2V7.2ZM3 7.2l9 5.1 9-5.1M12 12.3V22',
+ '새 도면':'M5 2h9l5 5v15H5zM14 2v6h5M9 14h6m-3-3v6',
+ '연습 도면':'M3 4h18v16H3zM3 12h8v8M11 4v5m5 2h5M16 15v5',
+ '자동 저장 복구':'M3 4v6h6M3.4 10a9 9 0 1 1 2 8M12 7v5l3 2',
+ '복구본 삭제':'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7',
+ '열기 캐시':'M3 6a9 3.5 0 1 0 18 0 9 3.5 0 1 0-18 0M3 6v12a9 3.5 0 0 0 18 0V6M3 12a9 3.5 0 0 0 18 0',
+ '앱 업데이트':'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ '업데이트 알림':'M4 17h16l-2-4V9a6 6 0 1 0-12 0v4zM10 20a2.4 2.4 0 0 0 4 0'
+}
+async function settingAction(t){
  if(t==='앱 업데이트')return checkAppUpdate()
  if(t==='업데이트 알림')return updateNoticeSettings()
- if(t.startsWith('3D 모델'))return file.click()
+ if(t==='열기 캐시')return openCache.settings()
  if(t==='자동 저장 복구')return restoreDraft()
- if(t==='복구본 삭제'){
- if(confirm('기기 안의 마지막 자동 저장본을 삭제할까요?')){
- clearTimeout(backupTimer);backupQueued=false;if(writing)await writing;await draft(null);backupState.textContent='기기 내 처리';say('복구본 삭제됨')
+ if(t==='복구본 삭제'&&confirm('기기 안의 마지막 자동 저장본을 삭제할까요?')){
+  clearTimeout(backupTimer);backupQueued=false
+  if(writing)await writing
+  try{
+   await draft(null)
+   backupState.textContent='기기 내 처리';say('복구본 삭제됨')
+  }catch{say('복구본을 삭제하지 못했습니다')}
  }
- return
+}
+settingsBtn.onclick=()=>{
+ const updates=updateActions()
+ menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제',...updates],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
+ panel.classList.add('settingsMenu')
+ for(const btn of [...items.children]){
+  const name=btn.textContent
+  const title=name==='자동 저장 복구'?'저장 및 복구':name==='앱 업데이트'?'업데이트':''
+  if(title){
+   const section=document.createElement('h4')
+   section.textContent=title;btn.before(section)
+  }
+  btn.prepend(menuIcon(appIcons[name]))
+  if(name==='복구본 삭제')btn.classList.add('danger')
  }
+}
+openBtn.onclick=()=>{
+ menu('작업 시작',['기기 파일','3D 모델 열기','새 도면','연습 도면'],startDrawing,'3D 모델은 읽기 전용입니다.')
+ panel.classList.add('startMenu')
+ for(const btn of items.children){
+  const name=btn.textContent
+  btn.prepend(menuIcon(appIcons[name]))
+  if(name==='기기 파일'||name==='3D 모델 열기'){
+   const formats=document.createElement('small')
+   formats.textContent=name==='기기 파일'?'DWG · DXF · FCAD · JSON':'SKP · GLB'
+   btn.setAttribute('aria-label',name);btn.append(formats)
+  }
+ }
+}
+async function startDrawing(t){
+ if(t==='3D 모델 열기')return file.click()
  if(dirty&&!confirm('저장하지 않은 변경 사항이 사라집니다. 계속할까요?'))return
  await flushDraft()
  if(t==='기기 파일')file.click()
  else if(t==='새 도면')loadRows([],'새 도면')
- else sample()
-},'DWG · DXF · FCAD · JSON · SKP · GLB 지원. 3D 모델은 읽기 전용입니다. 원본은 보존됩니다.')
+ else if(t==='연습 도면')sample()
+}
 file.onchange=async()=>{
  let f=file.files[0];file.value='';if(f)await openFile(f)
 }

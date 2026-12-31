@@ -109,3 +109,40 @@ body.reverse #actions{right:auto;left:10px;justify-content:flex-start}
 #releaseBar #releaseNow{background:#235ee4;color:white;flex:1.5}
 @media(max-height:459px){#releaseBar:not([hidden]){top:10px;padding:10px 14px;gap:6px}#releaseNotes{max-height:calc(100dvh - 170px)}}
 #items .releaseList{grid-column:1/-1;min-width:0}
+
+/* Keep the gear available even when header labels become compact. */
+header #settingsBtn{min-width:44px;height:44px;gap:6px;padding-inline:8px}
+header #settingsBtn svg{display:block;width:22px;height:22px;flex:none}
+@media(max-width:599px){
+ header #settingsBtn span{display:none}
+ header #settingsBtn{padding:0}
+}
+@media(max-width:439px){
+ header button:not(#save):not(#settingsBtn) svg{display:none}
+ header{gap:2px;padding-inline:8px}
+ header button:not(#save){min-width:42px;padding:0 6px}
+}
+@media(max-width:359px){header strong span{display:none}header strong svg{width:28px}}
+@media(max-width:300px){header strong{display:none}}
+body.paired #settingsBtn span,body.paired header button:not(#settingsBtn) svg{display:none}
+body.paired #settingsBtn{padding:0}
+#panel.startMenu #items,#panel.settingsMenu #items{gap:9px;clear:both}
+#panel:is(.startMenu,.settingsMenu) #items button{
+ margin:0;min-width:0;display:flex;align-items:center;gap:9px;
+ font-size:14px;white-space:normal;line-height:1.35;word-break:keep-all;
+}
+#panel.startMenu #items button{height:auto;min-height:78px;flex-direction:column;justify-content:center;padding:13px 4px;gap:6px}
+#panel.startMenu #items button:nth-child(-n+2){background:#183662;border-color:#30558d}
+#panel.startMenu #items svg{width:23px;height:23px;color:var(--mint)}
+#panel.startMenu small{font-size:11px;letter-spacing:-.2px;color:#bbd3f4;font-weight:500}
+#panel.settingsMenu #items{grid-template-columns:minmax(0,1fr);gap:6px}
+#panel.settingsMenu h4{font-weight:600;color:var(--mint);margin:12px 2px 3px;font-size:13px}
+#panel.settingsMenu h4:first-child{margin-top:0}
+#panel.settingsMenu #items button{padding:10px 15px;min-height:46px;height:auto;text-align:left}
+#panel.settingsMenu #items .danger,#panel.settingsMenu #items .danger svg{color:#ffabab}
+#panel.settingsMenu #help,#panel.startMenu #help{font-size:12px;color:var(--label);margin:14px 0 0}
+@media(max-height:480px){
+ #panel.startMenu #items button{min-height:48px;padding:7px 4px;gap:4px}
+ #panel.startMenu #items svg{display:none}
+ #panel:is(.startMenu,.settingsMenu){max-height:94dvh}
+}
