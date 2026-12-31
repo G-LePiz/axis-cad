@@ -3,12 +3,12 @@ import {readImage} from './compact.js'
 
 // Track materials actually submitted to WebGL. Off-screen textures can be
 // dropped without changing the model or indexing every triangle again.
-export function surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
+export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
  const MiB=1048576,free=available??2048
  const budget=(free<192?0:free<512?8:free<1024?16:free<2048?36:72)*MiB
  const maxPixels=(free<1024?8:24)*MiB
  const refs=new Map(),targets=[],failed=new Set(),cache=new Map()
- let visible=new Set(),used=0,timer,busy=false,closed=false,moving=false,limited=false
+ let hits=0,visible=new Set(),used=0,timer,busy=false,closed=false,moving=false,limited=false
  const enabled=()=>maps.getAttribute('aria-pressed')==='true'
  function seen(r,s,c,g,m){
   const ref=m.userData.axisImage
@@ -51,7 +51,7 @@ export function surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw
   entry.tex.dispose();entry.tex.image.close()
  }
  function schedule(){
-  if(!busy&&!closed&&!moving&&enabled()&&!timer&&budget)timer=setTimeout(pump,45)
+  if(!busy&&!closed&&!moving&&enabled()&&!timer&&budget)timer=setTimeout(pump,free<1024?35:12)
  }
  async function pump(){
   timer=0
@@ -70,7 +70,9 @@ export function surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw
   busy=true
   let bitmap
   try{
-   bitmap=await readImage(file,refs.get(id),allowed,maxPixels,()=>!closed)
+   const ref=refs.get(id)
+   const store=materialStore&&ref.size<=2*MiB&&ref.packed<=2*MiB?materialStore:null
+   bitmap=await readImage(file,ref,allowed,maxPixels,()=>!closed,store,()=>hits++)
    const bytes=bitmap.width*bitmap.height*6
    if(closed||used+bytes>budget){bitmap.close();return}
    const tex=new T.Texture(bitmap)
@@ -91,7 +93,7 @@ export function surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw
  return {
   begin(move){moving=move;visible.clear()},
   finish:schedule,
-  report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개',
+  report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개 · 재질 캐시 '+hits+'개',
   dispose(){closed=true;clearTimeout(timer);for(const {o} of targets)o.onBeforeRender=()=>{}}
  }
 }

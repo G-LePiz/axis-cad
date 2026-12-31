@@ -121,13 +121,24 @@ function dimensions(bytes){
  }
  throw Error('image')
 }
-export async function readImage(file,ref,limit,maxPixels,active){
+export async function readImage(file,ref,limit,maxPixels,active,store,hit){
  const {local,method,packed,size,crc,at}=ref
  const h=new DataView(await file.slice(local,local+30).arrayBuffer())
  if(h.getUint32(0,true)!==0x04034b50||h.getUint16(8,true)!==method)invalid()
  const off=local+30+h.getUint16(26,true)+h.getUint16(28,true)
  if(off+packed>at||size>16*MiB||packed>16*MiB)invalid()
  const blob=file.slice(off,off+packed)
+ let id=''
+ if(store&&method===8&&active()){
+  try{
+   id=await window.fileKey(await blob.arrayBuffer())
+   const cached=id&&await store.get(id)
+   if(cached?.length===size&&active()){
+    const image=await decodeImage(cached,limit,maxPixels,active)
+    hit();return image
+   }
+  }catch{ /* Discard unreadable cached bytes and decode the archive. */ }
+ }
  const stream=method===0?blob.stream():blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))
  const reader=stream.getReader(),bytes=new Uint8Array(size)
  let pos=0,hash=-1
@@ -143,6 +154,11 @@ export async function readImage(file,ref,limit,maxPixels,active){
   }
  }finally{await reader.cancel().catch(()=>{})}
  if(pos!==size||(~hash>>>0)!==crc)throw Error('crc')
+ const image=await decodeImage(bytes,limit,maxPixels,active)
+ if(id&&active())store.put(id,bytes)?.catch(()=>{})
+ return image
+}
+async function decodeImage(bytes,limit,maxPixels,active){
  const [w,hgt,type]=dimensions(bytes)
  if(!w||!hgt||w>16384||hgt>16384||w*hgt>maxPixels||!active())throw Error('image')
  const scale=Math.min(1,limit/Math.max(w,hgt))

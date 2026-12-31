@@ -25,7 +25,7 @@ self.onmessage=async({data:{file,textures,available}})=>{
  const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene),defer?Math.min(64,Math.max(4,(available??2048)/48))*1048576:0)
  direct.skipped=part?.skipped||0
  axisStage('경량 메시 직접 전송 · '+(bytes/1048576).toFixed(2)+' MiB · 정의 '+direct.resources.length+'개 · 노드 '+instances+'개')
- self.postMessage({direct,missing,hidden,pages},transfer)
+ self.postMessage({direct,missing,hidden,pages,cost:bytes+instances*320+direct.resources.length*256},transfer)
  return
  }
  const bytes=toInstancedGLB(scene,{textures})

@@ -1,7 +1,7 @@
 let telemetry={samples:[],ms:0,submitted:0,started:0,lastFrame:0,lastMove:0},logKey='',recent=[],showHud=false
 function beginOpen(){
  if(window.Device?.resetFrames)Device.resetFrames()
- telemetry={samples:[],ms:0,submitted:0,started:performance.now(),lastFrame:0,lastMove:0}
+ telemetry={samples:[],ms:0,submitted:0,opening:[],started:performance.now(),lastFrame:0,lastMove:0}
  recent=[];logKey=''
 }
 function logsFor(key){
@@ -70,6 +70,8 @@ function deviceDetails(){
  info.push('이동 중 전체도 재사용 '+(telemetry.mapBlits||0)+'회 · 20 ms 초과 '+telemetry.samples.filter(ms=>ms>20).length+'구간')
  if(telemetry.padBuilds)info.push('확장 미리보기 최대 명령 시간 '+telemetry.padMax.toFixed(1)+' ms · 픽셀 버퍼 '+(telemetry.padPixels*4/1048576).toFixed(1)+' MiB')
  if(b?.fastLines)info.push('선 블록 일괄 변환 '+b.fastLines+'개')
+ if(telemetry.opening?.length)info.push('열기 경과 '+telemetry.opening.map(([name,ms])=>name+' '+ms+' ms').join(' → '))
+ info.push('기기 캐시 '+(telemetry.disk?'복원':telemetry.saved?'저장':openCache.enabled?'미사용':'꺼짐')+' · 구역 색인 '+(telemetry.gridHit?'복원':telemetry.gridWorker?'병렬':'기본')+' · 공유한 블록 선 '+(b?.shared||0))
  if(telemetry.fileBytes)info.push('원본 '+telemetry.fileBytes+' bytes')
  if(b)info.push(b.space+' · 객체 처리 '+b.visits+'/'+b.visitLimit+' · 변환 도형 '+b.rows+'/'+b.limit+' · 블록 내부 도형 재사용 '+b.reused+'건 · 시스템 여유 '+(b.available===null?'미확인':b.available+' MiB')+(b.stop?' · 중단 '+b.stop:''))
  return [str,...info,'주석 판독 · '+(telemetry.parallel?'병렬':'기본')+' · 모델 벡터 원호 '+(telemetry.arcs||0)+'개','화면 '+screenSize()+' · DPR '+devicePixelRatio,'도면 캔버스 '+c.width+' × '+c.height+' px','불러오기 '+(telemetry.ms/1000).toFixed(2)+'초 · 그리기 명령 '+(telemetry.drawMs||0).toFixed(1)+' ms','이동 프레임 추정 '+fps()+' ('+telemetry.samples.length+'구간)',motionStats(),'배치 화면 재사용 '+(telemetry.reused||0)+'회','마지막 화면 후보 '+telemetry.submitted+'개 (구역 기준, 배치 반복 포함)']
@@ -80,7 +82,7 @@ function warningText(code){
  return names.filter((s,i)=>code&(1<<i)).join(', ')||'추가 경고 정보 없음'
 }
 function errorReport(){
- return ['AXIS CAD 0.28.0',...deviceDetails(),'최근 기록 (UTC, 최대 12건)',...recent].join('\n')
+ return ['AXIS CAD 0.32.0',...deviceDetails(),'최근 기록 (UTC, 최대 12건)',...recent].join('\n')
 }
 function previewMenu(){
  let list=(paper||currentScene).inserts

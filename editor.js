@@ -336,12 +336,18 @@ c.onpointerup=e=>{
 c.onpointercancel=resetGesture
 c.onlostpointercapture=e=>{if(touches.has(e.pointerId))resetGesture()}
 c.onwheel=e=>zoom(e.deltaY<0?1.2:1/1.2,local(e))
-function loadRows(data,name,unit=0,key='',saved=null,doc=null,state=null){
+function loadRows(data,name,unit=0,key='',saved=null,doc=null,state=null,parallel=false){
  let valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)
  if(!Array.isArray(data)||!data.every(o=>valid(o.p)&&typeof o.l==='string'&&o.l.length&&(valid(o.q)||Number.isFinite(o.r)&&o.r>0||typeof o.text==='string'&&Number.isFinite(o.h)&&o.h>0&&Number.isFinite(o.a))))throw Error('도형 정보 오류')
  if(state?.hidden&&(!Array.isArray(state.hidden)||!state.hidden.every(l=>typeof l==='string'))||state?.layer&&typeof state.layer!=='string')throw Error('레이어 정보 오류')
  if(!data.every(o=>!o.axisBlock||typeof o.axisBlock==='string'&&typeof o.instance==='string'&&o.instance&&valid(o.origin)))throw Error('블록 정보 오류')
- restoreStudio(data,state?.studio);resetSite(state?.site);backupState.textContent='기기 내 처리';attach(doc);resetBook(unit,key,saved);planSession=studioId();rows=data;label=name;hidden=new Set(state?.hidden||doc?.model.off||[]);past=[];future=[];dirty=false;layer=state?.layer||'0';select('이동',false);update();fit(true);window.dispatchEvent(new Event('axis-plan-change'))
+ restoreStudio(data,state?.studio);resetSite(state?.site);backupState.textContent='기기 내 처리';attach(doc);resetBook(unit,key,saved);planSession=studioId();rows=data;label=name;hidden=new Set(state?.hidden||doc?.model.off||[]);past=[];future=[];dirty=false;layer=state?.layer||'0';select('이동',false);update()
+ const finish=()=>{fit(true);window.dispatchEvent(new Event('axis-plan-change'))}
+ if(parallel){
+  const ready=indexRows(true)
+  if(ready)return ready.then(finish)
+ }
+ finish()
 }
 function sample(){
  let data=[[0,0,100,0],[100,0,100,50],[100,50,0,50],[0,50,0,0],[40,0,40,32],[40,40,40,50]].map(([x,y,u,v])=>({p:[x,y],q:[u,v],l:'벽체'}))
@@ -361,7 +367,8 @@ async function checkAppUpdate(){
  if(dirty&&backupState.textContent==='자동 저장 실패')return say('먼저 편집한 도면의 사본을 저장하세요.')
  try{Device.openUpdates()}catch{say('업데이트 페이지를 열 수 없습니다.')}
 }
-openBtn.onclick=()=>menu('작업 시작',['기기 파일','3D 모델 열기 · SKP / GLB','새 도면','연습 도면','자동 저장 복구','복구본 삭제',...updateActions()],async t=>{
+openBtn.onclick=()=>menu('작업 시작',['기기 파일','3D 모델 열기 · SKP / GLB','새 도면','연습 도면','자동 저장 복구','복구본 삭제','열기 캐시',...updateActions()],async t=>{
+ if(t==='열기 캐시')return openCache.settings()
  if(t==='앱 업데이트')return checkAppUpdate()
  if(t==='업데이트 알림')return updateNoticeSettings()
  if(t.startsWith('3D 모델'))return file.click()
@@ -395,6 +402,7 @@ async function openFile(f,recover=false){
  await flushDraft()
  const previous={telemetry,logKey,recent}
  beginOpen()
+ const stopPreview=/\.dwg$/i.test(f.name)?openingPreview(f,false,document.getElementById('dwgThumbnail')):()=>{}
  openBtn.disabled=true;busy.showModal();say('읽는 중…')
  try{
  measureMemory();dropNavigationMap();freeFrame();dropSheet()
@@ -424,7 +432,12 @@ async function openFile(f,recover=false){
  telemetry.conversion=project.model.conversion
  telemetry.fileBytes=bytes.byteLength
  }else{
- d=await decode(bytes,ext,baseKey)
+ if(ext==='dwg')d=await cachedDrawing(baseKey)
+ if(d){
+  telemetry.disk=true;telemetry.fileBytes=bytes.byteLength
+  telemetry.conversion=d.document.model.conversion
+  await loadStage(80,'기기 캐시 복원')
+ }else d=await decode(bytes,ext,baseKey)
  d.document.model.conversion=telemetry.conversion
  d.document.source={bytes,ext,key:baseKey}
  }
@@ -433,7 +446,9 @@ async function openFile(f,recover=false){
  if(d.document.warning)logIssue("디코더",d.document.warning+" · "+warningText(d.document.warning))
  if(!stored&&!d.rows.length&&!d.inserts.length&&!d.fills.length&&!d.points.length&&!d.document.sheets.length&&!d.references?.length)throw Error('읽을 수 있는 도형이 없습니다')
  await loadStage(90,"화면 색인 생성")
- loadRows(d.rows,f.name,[1,10,1000,25.4,304.8].includes(d.unit)?d.unit:0,key,state?.book,d.document,state)
+ const cacheFills=ext==='dwg'&&!stored&&!hit&&!telemetry.disk&&openCache.enabled?d.fills.map(o=>({...o})):null
+ await loadRows(d.rows,f.name,[1,10,1000,25.4,304.8].includes(d.unit)?d.unit:0,key,state?.book,d.document,state,ext==='dwg')
+ if(cacheFills)storeDrawing(baseKey,d.document,telemetry,cacheFills)
  if(recover)resumeView(state?.view)
  const status=d.document.warning?'경고 '+d.document.warning+' · 진단 확인':hatchMode===3?'해치를 뒤로 적용':'모델'
  say((records.length?'기록 '+records.length+'개 복원 · ':'')+status+' · 변환 제외 '+d.skip+'건'+(d.omittedEdges?' · 모서리 누락 '+d.omittedEdges+'개':''))
@@ -446,7 +461,7 @@ async function openFile(f,recover=false){
  ;({telemetry,logKey,recent}=previous)
  say('열기 실패 · '+e.message);busy.close()
  menu('열기 실패',['오류 TXT 저장'],()=>saveBytes('txt',new TextEncoder().encode(report)),e.message)
- }finally{busy.close();openBtn.disabled=false}
+ }finally{stopPreview();busy.close();openBtn.disabled=false}
 }
 save.onclick=()=>menu('사본 저장',[...(project?.source?['프로젝트 (.fcad)','원본 그대로 추출',...(project.source.ext==='dwg'?['구조 유지 DWG']:[])]:[]),'JSON','DXF','DWG (실험)'],choice=>{
  try{

@@ -32,11 +32,11 @@ async function historyKey(file){
  return id?'axis.3d.'+file.size+'.'+id:''
  }catch{return ''}
 }
-function open(file,textures=true){
+function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.28.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 0.32.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -46,9 +46,11 @@ function open(file,textures=true){
  el('s3Report').onclick=()=>window.saveBytes('txt',new TextEncoder().encode([...diag,version,outcome,tools?.report()||'',style?.report()||''].join('\n')))
  el('s3Info').textContent=''
  let tools,style,live=true,worker,model,renderer,controls,resize,url,frame=0,timer
+ const cache=window.axisOpenCache,token=cache.epoch
+ let endPreview=()=>{},fromDisk=false,cacheID='',materialStore=null
  const stopWorker=()=>{clearTimeout(timer);worker?.terminate();worker=null;if(url)URL.revokeObjectURL(url);url=null}
  cleanup=()=>{
- live=false;stopWorker();cancelAnimationFrame(frame);resize?.disconnect();style?.dispose();tools?.dispose();controls?.dispose()
+ live=false;endPreview();stopWorker();cancelAnimationFrame(frame);resize?.disconnect();style?.dispose();tools?.dispose();controls?.dispose()
  release(model)
  if(renderer){renderer.domElement.remove();renderer.dispose();renderer.forceContextLoss()}
  retry.onclick=null;bar.onclick=null;cleanup=()=>{}
@@ -75,17 +77,38 @@ function open(file,textures=true){
  const available=window.Device?.drawingHeadroom?.()??null
  const tight=available!==null&&available<1024
  const large=file.size>64*1024*1024
- if(large&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
+ if(large&&!bypass&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
  const skp=/\.skp$/i.test(file.name)
+ if(skp)endPreview=window.axisPreview(file,true,el('s3Thumbnail'))
  if(skp&&available!==null&&available<192)textures=false
  diag.push(!textures?'재질 이미지 생략':skp&&(large||tight)?'선택 재질 보기':'기본 보기')
- try{
- url=URL.createObjectURL(new Blob([el('reader3').textContent],{type:'text/javascript'}))
- worker=new Worker(url)
- worker.onerror=e=>{e.preventDefault();fail('3D 판독기를 실행하지 못했습니다.')}
+ const canCache=skp&&!bypass&&textures&&cache.enabled&&(available??2048)>=512
+ const maxBytes=(tight?12:(available??2048)<2048?32:64)*1048576
+ const active=()=>live&&token===cache.epoch&&cache.enabled
+ let fingerprint
+ const verify=()=>fingerprint??=cache.digest(file,active)
+ // Verify each texture against its own compressed bytes. This avoids
+ // reading hundreds of megabytes of unrelated data for one visible tile.
+ function imageStore(){
+  return {
+   get:id=>active()?cache.get('image/'+id):null,
+   put:(id,bytes)=>active()?cache.put('image/'+id,bytes,token):null
+  }
+ }
+ async function saveModel(data){
+  if(!cacheID||!active()||data.missing||data.direct?.dropped)return
+  const size=data.result?.byteLength??data.cost
+  if(!size||size>maxBytes)return
+  // A sparse archive can be much cheaper to parse selectively than to
+  // validate in full. Its materials still use the independent image store.
+  if(large&&size*32<file.size){diag.push('희소 모델 · 원본 선택 판독');return}
+  const hash=await verify()
+  if(!hash||!active())return
+  const ok=await cache.put(cacheID,{hash,data},token,{hash,size})
+  if(live)diag.push(ok?'기기 캐시 저장 완료':'기기 캐시 저장 생략')
+ }
  const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>fail('모델 처리 시간이 초과됐습니다. 더 작은 사본으로 시도하세요.'),large?360000:180000)}
- watch()
- worker.onmessage=async({data})=>{
+ const receive=async({data})=>{
  if(!live)return
  if(data.stage){watch();stage(data.stage);return}
  stopWorker()
@@ -217,20 +240,20 @@ function open(file,textures=true){
  camera.updateProjectionMatrix();controls.update();draw()
  }
  const iso=new T.Vector3(1,1,1)
- let first=true
+ let first=true,lastWidth=0,lastHeight=0,lastRatio=0
  function layout(){
  const w=host.clientWidth,h=host.clientHeight
- if(!w||!h)return
+ if(!w||!h||w===lastWidth&&h===lastHeight&&lastRatio===devicePixelRatio)return
+ lastWidth=w;lastHeight=h;lastRatio=devicePixelRatio
+ if(!first)style.moving()
  style.layout(w,h)
- const oldTop=ortho.top
  const half=radius*Math.max(1,h/w)
  ortho.top=half;ortho.bottom=-half;ortho.right=half*w/h;ortho.left=-ortho.right
  ortho.updateProjectionMatrix();perspective.aspect=w/h;perspective.updateProjectionMatrix()
  if(first){first=false;fit(iso.clone());tools?.initialPage()}
- else{
-  if(oldTop>0&&camera===ortho){ortho.zoom*=ortho.top/oldTop;ortho.updateProjectionMatrix()}
-  draw()
- }
+ // half already normalizes the shorter edge. Keep the zoom factor
+ // and target unchanged when switching between folded and tablet views.
+ else draw()
  }
  resize=new ResizeObserver(layout);resize.observe(host)
  const dirs={top:[0,1,0.000001],front:[0,0,1],side:[1,0,0],iso:[1,1,1]}
@@ -247,13 +270,47 @@ function open(file,textures=true){
  outcome=elapsed()+' · 모델 구성 완료 · '+el('s3Info').textContent
  const info=document.createElement('span')
  info.id='s3Quality';el('s3Info').append(info)
- tools=modelTools({file,info,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
- status.hidden=true;bar.hidden=false;layout()
- }catch(e){console.error(e);fail('3D 화면을 만들지 못했습니다. 모델 형식 또는 메모리를 확인하세요.')}
+ tools=modelTools({file,materialStore,info,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
+ endPreview();status.hidden=true;bar.hidden=false;layout()
+ diag.push(elapsed()+' · 조작 준비 · '+(fromDisk?'기기 캐시':'원본'))
+ if(!fromDisk&&cacheID)requestAnimationFrame(()=>setTimeout(()=>saveModel(data).catch(()=>{}),0))
+ }catch(e){
+  if(fromDisk&&live){open(file,textures,true);return}
+  console.error(e);fail('3D 화면을 만들지 못했습니다. 모델 형식 또는 메모리를 확인하세요.')
+ }
  }
  if(available!==null)diag.push('시스템 여유 '+available+' MiB')
- worker.postMessage({file,textures,available})
- }catch(e){fail('기기에서 3D 판독기를 시작할 수 없습니다.')}
+ async function start(){
+  if(canCache){
+   const sample=await key
+   if(sample&&active()){
+    const tier=tight?'small':large?'direct':'normal'
+    cacheID='skp/'+tier+'/'+sample
+    materialStore=imageStore()
+    const info=await cache.get(cacheID,true)
+    if(info?.hash&&info.size<=maxBytes&&active()){
+     stage('SKP 원본 확인 중')
+     const verified=await verify()
+     if(verified&&verified===info.hash&&active()){
+      const entry=await cache.get(cacheID)
+      const saved=entry?.hash===verified?entry.data:null
+      if(active()&&saved&&(saved.direct?.resources||saved.result instanceof ArrayBuffer)){
+       fromDisk=true;stage('3D 기기 캐시 복원')
+       return receive({data:saved})
+      }
+     }
+    }
+   }
+  }
+  if(!live)return
+  url=URL.createObjectURL(new Blob([el('reader3').textContent],{type:'text/javascript'}))
+  worker=new Worker(url)
+  worker.onerror=e=>{e.preventDefault();fail('3D 판독기를 실행하지 못했습니다.')}
+  watch()
+  worker.onmessage=receive
+  worker.postMessage({file,textures,available})
+ }
+ start().catch(()=>fail('기기에서 3D 판독기를 시작할 수 없습니다.'))
 }
 el('s3Close').onclick=()=>dialog.close()
 dialog.addEventListener('close',()=>{document.body.classList.remove('paired');el('s3Split').textContent='분할';cleanup();el('s3Report').onclick=null;retry.onclick=null})

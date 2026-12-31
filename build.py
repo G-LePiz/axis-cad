@@ -52,7 +52,7 @@ for kind in ['Arc','Circle','Line','LWPolyline']:
  if kind=='Line':
   part=part.replace('const extrusionDirection = libredwg.dwg_dynapi_entity_data(entity, "extrusion");','').replace('\n        extrusionDirection','')
  deps=deps[:start]+part+deps[end:]
-app='\n'.join(Path(i+'.js').read_text() for i in ['axis','native','fidelity','recovery','writer','integrity','archive','geometry','special','lettering','preview','metrics','spaces','import','render','measure','precision','reference','review','fastview','dimtools','editplus','site','transfer','studio','workspace','editor','updateNotice'])
+app='\n'.join(Path(i+'.js').read_text() for i in ['axis','native','fidelity','recovery','writer','integrity','archive','geometry','special','lettering','preview','metrics','opening','spaces','import','render','measure','precision','reference','review','fastview','dimtools','editplus','site','transfer','studio','workspace','editor','updateNotice'])
 summary=Path('public-summary.txt').read_text().strip()
 app=app.replace('/*installedSummary*/null',json.dumps(summary,ensure_ascii=True))
 Path('../../FieldCAD.html').write_text(Path('shell.html').read_text().replace('/*axis*/',Path('axis.css').read_text()).replace('/*module*/',deps.replace('</script','<\\/script')).replace('/*cadengine*/',Path('cad.js').read_text().replace('</script','<\\/script')).replace('/*app*/',app).replace('WASMDATA',base64.b64encode(compile_decoder(p/'wasm/libredwg-web.wasm')).decode()))

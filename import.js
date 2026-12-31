@@ -144,12 +144,15 @@ function deferredLayouts(db){
 }
 function lazySheets(db,blocks,names){
  const sheets=[]
+ let completed=0
+ if(openCache.enabled&&blocks.length)sheetSources.set(sheets,{db,blocks})
  blocks.forEach((b,i)=>Object.defineProperty(sheets,i,{enumerable:true,configurable:true,get(){
  const started=performance.now()
  const sheet=flatten(db,b)
  sheet.name=names[i]
  sheet.prepareMs=performance.now()-started
  Object.defineProperty(sheets,i,{enumerable:true,value:sheet})
+ if(++completed===blocks.length)sheetSources.delete(sheets)
  return sheet
  }}))
  return {sheets,sheetNames:names}
@@ -213,15 +216,19 @@ function* convertSpace(db,sheet,unresolved,interactive){
  if(list.length<4||list.length>4096||sortTables.has(list[0].ownerBlockRecordSoftId))return null
  let plan=plans.get(list)
  if(plan===null)return null
- if(plan?.inherit===inherit&&plan?.parentStyle===parentStyle)return plan.lines
- if(!list.every(e=>e.type==='LINE'&&e.isVisible!==false)){
+ const match=plan?.find(v=>v.inherit===inherit&&v.parentStyle===parentStyle)
+ if(match){budget.shared=(budget.shared||0)+list.length;return match.lines}
+ if(!plan&&!list.every(e=>e.type==='LINE'&&e.isVisible!==false)){
  plans.set(list,null);return null
  }
  const lines=list.map(e=>{
  const l=e.layer==='0'?inherit:e.layer||'0'
  return {a:[e.startPoint.x,e.startPoint.y],b:[e.endPoint.x,e.endPoint.y],l,s:styleFor(e,l,parentStyle)}
  })
- plans.set(list,{inherit,parentStyle,lines})
+ const variants=plan||[]
+ if(variants.length>=4)variants.shift()
+ variants.push({inherit,parentStyle,lines})
+ plans.set(list,variants)
  return lines
  }
  const splines=new WeakMap()
@@ -420,7 +427,11 @@ function* convertSpace(db,sheet,unresolved,interactive){
  if(plan&&result.length+plan.length<=budget.limit&&visits+plan.length<=budget.visitLimit){
  const count=scene.counts.LINE??={total:0,skip:0,approx:0,hidden:0}
  count.total+=plan.length
- for(const part of plan)result.push({p:transform(part.a),q:transform(part.b),l:part.l,s:part.s,block:id})
+ const [a,b,c,d,x,y]=transform.matrix
+ for(const part of plan){
+ const p=part.a,q=part.b
+ result.push({p:[a*p[0]+c*p[1]+x,b*p[0]+d*p[1]+y],q:[a*q[0]+c*q[1]+x,b*q[0]+d*q[1]+y],l:part.l,s:part.s,block:id})
+ }
  visits+=plan.length
  budget.fastLines=(budget.fastLines||0)+plan.length
  record.children=[{from:first,to:result.length}]

@@ -17,7 +17,8 @@ function entryBounds(e,out){
  out[2]=Math.max(p[0],q[0])+m;out[3]=Math.max(p[1],q[1])+m
  return out
 }
-function indexRows(){
+function indexRows(parallel=false){
+ let work,originalRows,stats
  const key=JSON.stringify([...hidden])+":"+hatchMode
  if(rows===cacheRows&&key===cacheLayers)return
  tiles=[];texts=[];arcCenters=[];extent=bounds()
@@ -52,6 +53,11 @@ function indexRows(){
  grow(extent,a-vp.width/2,b-vp.height/2,a+vp.width/2,b+vp.height/2)
  }
  }
+ const restored=restoredGrids.get(rows)
+ restoredGrids.delete(rows)
+ if(restored?.layerKey===key&&Array.isArray(restored.tiles)){
+  tiles=restored.tiles;mainExtent=restored.mainExtent;telemetry.gridHit=true
+ }else{
  // Ignore isolated clusters only for framing, never for export or editing.
  mainExtent=extent
  if(entries.length>1000){
@@ -70,10 +76,39 @@ function indexRows(){
  }}
  if(focus.length!==entries.length){mainExtent=bounds();for(let e of focus)grow(mainExtent,...entryBounds(e,scratch))}
  }
+ originalRows=rows;stats=telemetry
+ if(parallel&&entries.length>=40000&&(memoryHint??1024)>=1024&&navigator.hardwareConcurrency>=2){
+  work=parallelTiles(entries,mainExtent,compactIndex)
+ }
+ if(!work)tiles=partitionTiles(entries,mainExtent,compactIndex)
+ }
+ display=compileDisplay(entries,suppressed)
+ if(currentScene===project?.model)telemetry.arcs=display.arcs
+ if(work)return work.then(result=>{
+  if(originalRows!==rows||telemetry!==stats||key!==JSON.stringify([...hidden])+":"+hatchMode)return
+  if(result){tiles=result;stats.gridWorker=true}
+  else{
+   // compileDisplay extends and sorts entries. Rebuild from the original order.
+   cacheRows=null;indexRows();return
+  }
+  cacheRows=rows;cacheLayers=key
+ })
+ cacheRows=rows;cacheLayers=key
+}
+function partitionTiles(entries,mainExtent,compactIndex,packed=false){
+ const tiles=[],scratch=bounds()
  const pitch=Math.max(mainExtent[2]-mainExtent[0],mainExtent[3]-mainExtent[1],1e-10)/48
  const map=new Map()
- for(let entry of entries){
- const {i,mx,my}=entry,box=entryBounds(entry,scratch)
+ for(let pos=0;pos<entries.length;pos+=packed?7:1){
+ let i,mx,my,box
+ if(packed){
+  i=entries[pos];mx=entries[pos+1];my=entries[pos+2]
+  for(let j=0;j<4;j++)scratch[j]=entries[pos+3+j]
+  box=scratch
+ }else{
+  const entry=entries[pos]
+  i=entry.i;mx=entry.mx;my=entry.my;box=entryBounds(entry,scratch)
+ }
  const tx=Math.floor((mx-mainExtent[0])/pitch),ty=Math.floor((my-mainExtent[1])/pitch)
  const large=box[2]-box[0]>pitch||box[3]-box[1]>pitch
  const key=tx>=0&&ty>=0&&tx<64&&ty<64?tx+64*ty+(large?4096:0):tx+','+ty+(large?'L':'')
@@ -84,9 +119,36 @@ function indexRows(){
  grow(tile.bb,box[0],box[1],box[2],box[3]);tile.indices.push(i)
  }
  if(compactIndex)for(const tile of tiles)if(tile.indices.length>=256)tile.indices=Uint32Array.from(tile.indices)
- display=compileDisplay(entries,suppressed)
- if(currentScene===project?.model)telemetry.arcs=display.arcs
- cacheRows=rows;cacheLayers=key
+ return tiles
+}
+// Partition in parallel with Path2D compilation. Only transfer bounds,
+// not the source model, to keep the worker's memory cost predictable.
+function parallelTiles(entries,main,compact){
+ let url,worker,timer,done
+ const result=new Promise(resolve=>{done=resolve})
+ function finish(tiles){
+  clearTimeout(timer);worker?.terminate()
+  if(url)URL.revokeObjectURL(url)
+  done(tiles)
+ }
+ try{
+  const code=[bounds,grow,partitionTiles].map(fn=>fn.toString()).join('\n')+
+   '\nonmessage=({data:d})=>{const tiles=partitionTiles(d.coords,d.main,d.compact,true);postMessage(tiles,tiles.filter(t=>t.indices.buffer).map(t=>t.indices.buffer))}'
+  url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}))
+  worker=new Worker(url)
+  worker.onmessage=e=>finish(e.data)
+  worker.onerror=e=>{e.preventDefault();finish(null)}
+  const coords=new Float64Array(entries.length*7),scratch=bounds()
+  let pos=0
+  for(const e of entries){
+   const box=entryBounds(e,scratch)
+   coords[pos++]=e.i;coords[pos++]=e.mx;coords[pos++]=e.my
+   for(let j=0;j<4;j++)coords[pos++]=box[j]
+  }
+  timer=setTimeout(()=>finish(null),15000)
+  worker.postMessage({coords,main,compact},[coords.buffer])
+  return result
+ }catch{finish(null);return null}
 }
 function nearby([a,b],r,visit){
  indexRows()

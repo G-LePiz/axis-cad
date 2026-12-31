@@ -2,7 +2,14 @@ let project=null,paper=null,modelView=null,currentScene=null,frozen=null,useColo
 async function loadStage(value,text){
  if(!busy.open)return
  percent.value=value;stepName.textContent=text+' · '+value+'%'
- await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+ const now=performance.now(),stage=text.split(' · ')[0]
+ if(telemetry.opening&&telemetry.opening.at(-1)?.[0]!==stage)telemetry.opening.push([stage,Math.round(now-telemetry.started)])
+ // One yield per batch. A double animation frame for every 65 ms
+ // geometry slice used to delay reads on busy displays.
+ if(value>=64&&value<90){
+  if(globalThis.scheduler?.yield)await scheduler.yield()
+  else await new Promise(resolve=>setTimeout(resolve,0))
+ }else await new Promise(resolve=>requestAnimationFrame(resolve))
 }
 function classProtection(doc){
  if(!doc?.unknown?.length&&!(doc?.warning&4))return ''
@@ -15,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.28.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.32.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))

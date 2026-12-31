@@ -6,7 +6,7 @@ import * as T from 'three'
 const el=id=>document.getElementById('s3'+id)
 const mm=n=>(n*1000).toLocaleString('ko-KR',{maximumFractionDigits:1})
 const normalTag=t=>typeof t==='string'&&t!=='Layer0'&&t!=='Untagged'?t:''
-export function modelTools({file,info,available,skipped,dropped,model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
+export function modelTools({file,materialStore,info,available,skipped,dropped,model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
  const abort=new AbortController()
  const listen=(node,type,fn)=>node.addEventListener(type,fn,{signal:abort.signal})
  const hint=el('Hint'),defaultHint='한 손가락 회전 · 두 손가락 이동 및 확대'
@@ -121,7 +121,7 @@ export function modelTools({file,info,available,skipped,dropped,model,scene,cent
  collisionRay.far=step.length()+.16
  for(const h of [.12,.72,1.28]){
  collisionRay.set(origin.clone().add(new T.Vector3(0,-h,0)),dir)
- if(index.nearest(collisionRay,p=>renderer.clippingPlanes.every(pl=>pl.distanceToPoint(p)>=0))){
+ if(spatial().nearest(collisionRay,p=>renderer.clippingPlanes.every(pl=>pl.distanceToPoint(p)>=0))){
  hint.textContent='장애물 감지 · 이동을 멈췄습니다';return true
  }
  }
@@ -336,10 +336,12 @@ export function modelTools({file,info,available,skipped,dropped,model,scene,cent
  m.map.colorSpace=T.SRGBColorSpace;m.map.needsUpdate=true
  }
  model.updateMatrixWorld(true)
- const index=meshIndex(meshes)
+ // Avoid building a collision and distance tree before the first frame.
+ let index
+ const spatial=()=>index??=meshIndex(meshes)
  const maps=el('Maps')
  maps.hidden=!savedMaps.size;maps.setAttribute('aria-pressed','true')
- const surfaces=surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped})
+ const surfaces=surfaceCache({file,materialStore,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped})
  listen(maps,'click',()=>{
  choose(null)
  const on=maps.getAttribute('aria-pressed')!=='true'
@@ -397,7 +399,7 @@ export function modelTools({file,info,available,skipped,dropped,model,scene,cent
  camera.updateMatrixWorld()
  ray.setFromCamera({x:2*pixel.x/rect.width-1,y:1-2*pixel.y/rect.height},camera)
  const allowed=p=>renderer.clippingPlanes.every(q=>q.distanceToPoint(p)>=-1e-7)
- const hit=index.nearest(ray,allowed)
+ const hit=spatial().nearest(ray,allowed)
  if(!hit){(mode==='Inspect'?inspection:mode==='Walk'?hint:output).textContent='보이는 면을 다시 선택하세요';return}
  if(mode==='Walk'){navigate('eye',hit.point);eye=false;hint.textContent='눈높이 1.6 m · 드래그로 시선 변경 · 한 걸음 0.5 m';return}
  let target=hit.point,threshold=13,snapped=false
@@ -438,7 +440,7 @@ export function modelTools({file,info,available,skipped,dropped,model,scene,cent
  })
  el('Tools').hidden=false;show('');applyTags()
  diag.push('표시 태그 그룹 '+tags.size+'개 · 메시 '+meshes.length+'개')
- return {initialPage,surfaces,update,blocked,report:()=>index.report()+'\n'+(surfaces?.report()||''),dispose(){
+ return {initialPage,surfaces,update,blocked,report:()=>(index?.report()||'공간 색인 · 첫 탐색 시 준비')+'\n'+(surfaces?.report()||''),dispose(){
  surfaces?.dispose()
  align.cancel()
  removeCap()
