@@ -119,7 +119,7 @@ function visibleCommands(commands,l,d,r,t){
  return list
 }
 function drawDisplay(l,d,r,t){
- const weight=rows.length<200?1.45:Math.min(1.25,.59+.21*Math.log2(1+k*(mainExtent[2]-mainExtent[0])/1000))
+ const weight=faithful&&stage.classList.contains("dwgModel")?.86:rows.length<200?1.45:Math.min(1.25,.59+.21*Math.log2(1+k*(mainExtent[2]-mainExtent[0])/1000))
  const pens=new Map()
  g.save();g.lineCap='round';g.lineJoin='round'
  for(const item of visibleCommands(display,l,d,r,t)){
@@ -179,7 +179,7 @@ function labelReach(o){
 }
 function drawLabel(o,i,l,d,r,t){
  const h=o.h*k
- if(h<(faithful?1.2:3))return
+ if(h<(faithful?.85:3))return
  const reach=labelReach(o)
  if(o.p[0]+reach<l||o.p[0]-reach>r||o.p[1]+reach<d||o.p[1]-reach>t)return
  const face=fontsLocal.get(fontKey(o.face))||fontsLocal.get(fontKey(o.styleName)),big=fontsLocal.get(fontKey(o.big))
@@ -197,7 +197,7 @@ function drawLabel(o,i,l,d,r,t){
  if(path){
  const w=faithful&&o.fitWidth?o.fitWidth*k:path.width*px*(o.widthScale||1)/100
  g.translate(-w*offset,0);g.scale(w/path.width,-px/100)
- g.lineWidth=Math.max(.7,px*.06)*100/px;g.stroke(path.path)
+ g.lineWidth=Math.max(.7,Math.min(1.5,px*.06))*100/px;g.stroke(path.path)
  if(path.missing?.length){
  g.scale(1,-1);g.font='130px '+(family?family+',':'')+'AxisPretendard,'+cadFont
  for(const [ch,x] of path.missing)g.fillText(ch,x,0,100)

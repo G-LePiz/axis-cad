@@ -34,6 +34,72 @@ function modelOverlays(){
  for(let p of pts){let [a,b]=screen(p);g.lineTo(a,b);g.fillRect(a-4,b-4,8,8)}g.stroke();measureOverlay();overlays();siteDraw();studioDraw()
 }
 let autoFit=true
+// Search long, visible edges only. Match both corners even when two sheets share a side.
+function drawingFrames(){
+ const span=Math.max(mainExtent[2]-mainExtent[0],mainExtent[3]-mainExtent[1])
+ if(!Number.isFinite(span)||span<=0)return []
+ const h=[],v=[],eps=span*1e-6,minimum=span/100
+ const suppressed=hiddenParents(currentScene)
+ for(const o of rows){
+  if(!o.q||o.invisible||hidden.has(o.l)||suppressed.has(o.block))continue
+  const dx=Math.abs(o.q[0]-o.p[0]),dy=Math.abs(o.q[1]-o.p[1])
+  if(dx>=minimum&&dy<=eps)h.push([Math.min(o.p[0],o.q[0]),o.p[1],dx])
+  if(dy>=minimum&&dx<=eps)v.push([o.p[0],Math.min(o.p[1],o.q[1]),dy])
+ }
+ const longest=edges=>edges.sort((a,b)=>b[2]-a[2]).slice(0,1024)
+ const sides=longest(v),tops=longest(h),found=[]
+ const close=(a,b)=>Math.abs(a-b)<=eps
+ const corner=(x,y,len)=>sides.some(([u,w,d])=>close(x,u)&&close(y,w)&&close(len,d))
+ const tested=new Set()
+ for(const [left,bottom,width] of tops){
+  for(const [u,top,w] of tops){
+   const height=top-bottom
+   if(!close(left,u)||!close(width,w)||height<=0)continue
+   const ratio=Math.max(width/height,height/width)
+   if(ratio<1.16||ratio>1.85)continue
+   const key=[left,bottom,width,height].map(n=>Math.round(n/eps)).join('/')
+   if(tested.has(key))continue
+   tested.add(key)
+   if(corner(left,bottom,height)&&corner(left+width,bottom,height))
+    found.push({box:[left,bottom,left+width,top],area:width*height})
+  }
+ }
+ found.sort((a,b)=>b.area-a.area)
+ const list=[]
+ for(const {box,area} of found){
+  if(area<found[0].area*.18||list.length>=100)break
+  const [l,b,r,t]=box
+  if(list.some(([x,y,u,v])=>Math.max(0,Math.min(r,u)-Math.max(l,x))*Math.max(0,Math.min(t,v)-Math.max(b,y))>.8*area))continue
+  list.push(box)
+ }
+ return list.sort((a,b)=>Math.abs(a[3]-b[3])<eps?a[0]-b[0]:b[3]-a[3])
+}
+function sheetFrameMenu(){
+ indexRows()
+ const boxes=drawingFrames()
+ if(!boxes.length){fit(true);return say('직사각형 도곽을 찾지 못해 주요 영역을 표시합니다')}
+ const titles=boxes.map((box,i)=>'도곽 '+(i+1))
+ menu('도곽 맞춤 · '+boxes.length+'개',['전체 도면',...titles],t=>{
+  const box=boxes[titles.indexOf(t)]
+  if(!box)return fit()
+  settleMeasurementInput();autoFit=false;frameBox(box,.94);draw();say(t+' · 화면 맞춤')
+ },'위에서 아래로, 같은 줄은 왼쪽부터 표시합니다.')
+ const all=bounds()
+ for(const box of boxes)grow(all,...box)
+ const scale=Math.min(96/(all[2]-all[0]),46/(all[3]-all[1]))
+ for(let i=0;i<boxes.length;i++){
+  const button=items.children[i+1],map=document.createElement('canvas')
+  map.width=208;map.height=104;map.style.cssText='width:100%;max-width:104px;height:52px'
+  button.style.cssText='height:auto;display:flex;flex-direction:column;align-items:center;padding:10px'
+  const ctx=map.getContext('2d')
+  ctx.scale(2,2)
+  boxes.forEach(([l,b,r,t],j)=>{
+   ctx.fillStyle=i===j?'#36e1c6':'#52688a'
+   ctx.fillRect(52+(l-(all[0]+all[2])/2)*scale,26+((all[1]+all[3])/2-t)*scale,Math.max(1,(r-l)*scale-1),Math.max(1,(t-b)*scale-1))
+  })
+  button.prepend(map)
+ }
+}
 function fit(main=false){
  settleMeasurementInput()
  autoFit=true;overview=main;indexRows()
@@ -121,7 +187,8 @@ Array.from(bar.children).forEach((b,i)=>b.onclick=()=>{
  else if(i<4)menu(b.textContent,tools[i],runTool)
  else if(i===4)layers()
  else if(i===5)fit()
- else menu('보기와 정밀 입력',['화면 설정','측정 소수점 · '+(showDecimals?'ON':'OFF'),'집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
+ else menu('보기와 정밀 입력',[...(!paper?['도곽 맞춤']:[]),'화면 설정','측정 소수점 · '+(showDecimals?'ON':'OFF'),'집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
+ if(t==='도곽 맞춤')return sheetFrameMenu()
  if(t.startsWith('측정 소수점')){
   showDecimals=!showDecimals
   if(showDecimals&&!digits)digits=3
@@ -352,7 +419,24 @@ function loadRows(data,name,unit=0,key='',saved=null,doc=null,state=null,paralle
  if(state?.hidden&&(!Array.isArray(state.hidden)||!state.hidden.every(l=>typeof l==='string'))||state?.layer&&typeof state.layer!=='string')throw Error('레이어 정보 오류')
  if(!data.every(o=>!o.axisBlock||typeof o.axisBlock==='string'&&typeof o.instance==='string'&&o.instance&&valid(o.origin)))throw Error('블록 정보 오류')
  restoreStudio(data,state?.studio);resetSite(state?.site);backupState.textContent='기기 내 처리';attach(doc);resetBook(unit,key,saved);planSession=studioId();rows=data;label=name;hidden=new Set(state?.hidden||doc?.model.off||[]);past=[];future=[];dirty=false;layer=state?.layer||'0';select('이동',false);update()
- const finish=()=>{fit(true);window.dispatchEvent(new Event('axis-plan-change'))}
+ const dwg=/[.]dwg$/i.test(name)||doc?.source?.ext==='dwg'
+ stage.classList.toggle('dwgModel',dwg)
+ if(dwg){faithful=true;useColors=true;penFactor=1}
+ const finish=()=>{
+  indexRows()
+  if(dwg){
+   const boxes=drawingFrames()
+   if(boxes.length){
+    const group=bounds()
+    for(const box of boxes)grow(group,...box)
+    // Keep nearby titles, but avoid fitting distant debris.
+    const pad=.35*Math.max(boxes[0][2]-boxes[0][0],boxes[0][3]-boxes[0][1])
+    const outside=mainExtent.some((v,i)=>i<2?v<group[i]-pad:v>group[i]+pad)
+    if(outside&&boxes.length>1)mainExtent=group
+   }
+  }
+  fit(true);window.dispatchEvent(new Event('axis-plan-change'))
+ }
  if(parallel){
   const ready=indexRows(true)
   if(ready)return ready.then(finish)
