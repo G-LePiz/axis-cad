@@ -10,7 +10,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
  await p.waitForFunction(()=>typeof rows!=='undefined'&&W>0)
  await p.evaluate(()=>{
   window.updates=0;window.deleted=0;window.initial=rows
-  window.Device={openUpdates:()=>updates++,requestVersion(){},draftHeader:()=>null,clearDraft:()=>deleted++}
+  window.Device={openUpdates:()=>updates++,cancelUpdate(){},requestVersion(){},draftHeader:()=>null,clearDraft:()=>deleted++}
  })
  const button=name=>p.getByRole('button',{name,exact:true}).click({timeout:4000})
  const settings=async name=>{await p.click('#settingsBtn');await button(name)}
@@ -30,15 +30,17 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
   if(process.env.PREVIEW&&[320,360,933].includes(width))await p.screenshot({path:process.env.PREVIEW+'/AXIS-321-settings-'+width+'.png'})
   await check()
   await button('앱 업데이트')
+  assert(await p.locator('#updateDialog').isVisible())
+  await p.click('#updateCancel')
   await p.click('#bar button:last-child')
   assert(!(await options()).includes('앱 업데이트'))
   await p.click('#closeBtn')
  }
  assert.equal(await p.evaluate(()=>updates),sizes.length)
  await p.evaluate(()=>{dirty=true})
- p.once('dialog',d=>d.dismiss())
  await settings('앱 업데이트')
- assert.equal(await p.evaluate(()=>updates),sizes.length)
+ await p.click('#updateCancel')
+ assert.equal(await p.evaluate(()=>updates),sizes.length+1)
  p.once('dialog',d=>d.dismiss())
  await settings('복구본 삭제')
  assert.equal(await p.evaluate(()=>deleted),0)

@@ -30,6 +30,16 @@ public class Main extends Activity {
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionCode;}
   catch(Exception e){return Integer.MAX_VALUE;}
  }
+ boolean canShowUpdate(){
+  return !editorGone&&!isFinishing()&&!isDestroyed();
+ }
+ void updateState(int request,String phase,Object... details){
+  if(!canShowUpdate())return;
+  org.json.JSONArray args=new org.json.JSONArray();
+  args.put(request).put(phase);
+  for(Object detail:details)args.put(detail);
+  web.evaluateJavascript("window.onUpdateState?.(..."+args+")",null);
+ }
  String webVersion="?";
  ValueCallback<Uri[]> callback;
  byte[] pending;
@@ -113,9 +123,10 @@ public class Main extends Activity {
   web.addJavascriptInterface(new Object(){
    @JavascriptInterface public int installedBuild(){return appBuild();}
    @JavascriptInterface public void requestVersion(){requestLaunchNotice();}
-   @JavascriptInterface public void openUpdates(){
-    runOnUiThread(updates::check);
-   }
+   @JavascriptInterface public void openUpdates(int request){runOnUiThread(()->updates.check(request));}
+   @JavascriptInterface public void downloadUpdate(int request){runOnUiThread(()->updates.download(request));}
+   @JavascriptInterface public void openUpdateSettings(int request){runOnUiThread(()->updates.openSettings(request));}
+   @JavascriptInterface public void cancelUpdate(int request){runOnUiThread(()->updates.cancel(request));}
    @JavascriptInterface public void pulse(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP));}
    @JavascriptInterface public void choosePdf(int page){
     if(page<1)return;
@@ -265,5 +276,9 @@ public class Main extends Activity {
   }
  }
  void notice(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
- public void onBackPressed(){web.evaluateJavascript("if(document.querySelector('dialog[open]'))document.querySelector('dialog[open]').close();else if(confirm('저장하지 않은 작업이 사라집니다. 종료할까요?')) flushDraft().then(()=>DeviceExit.closeApp())",null);}
+ public void onBackPressed(){
+  web.evaluateJavascript("(()=>{if(window.closeAppUpdate?.())return;"+
+   "const dialog=document.querySelector('dialog[open]');if(dialog){dialog.close();return;}"+
+   "if(confirm('저장하지 않은 작업이 사라집니다. 종료할까요?'))flushDraft().then(()=>DeviceExit.closeApp());})()",null);
+ }
 }

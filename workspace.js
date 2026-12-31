@@ -41,7 +41,7 @@ try{
 }catch{}
 applyDesk()
 document.addEventListener('keydown',e=>{
- if(panel.open||busy.open||e.altKey||e.repeat)return
+ if(panel.open||busy.open||updateDialog.open||e.altKey||e.repeat)return
  if(space3d.open){
  if(e.key==='Escape'){space3d.close();return}
  if(!document.body.classList.contains('paired')||space3d.contains(e.target))return
@@ -96,7 +96,7 @@ function editDock(){
 toolDock.onclick=dockMenu
 c.addEventListener('contextmenu',e=>{e.preventDefault();if(e.pointerType==='mouse'&&!paper&&!panel.open){resetGesture();dockMenu()}})
 document.addEventListener('keydown',e=>{
- if(panel.open||busy.open||paper||space3d.open||placing||e.repeat)return
+ if(panel.open||busy.open||updateDialog.open||paper||space3d.open||placing||e.repeat)return
  const key=e.key.toLowerCase()
  if((e.ctrlKey||e.metaKey)&&['c','v'].includes(key)){
  e.preventDefault()

@@ -359,12 +359,6 @@ function updateActions(){
  if(!window.Device?.openUpdates)return []
  return ['앱 업데이트',...(Device.requestVersion?['업데이트 알림']:[])]
 }
-async function checkAppUpdate(){
- if(dirty&&!confirm('업데이트 설치 시 앱이 종료됩니다. 편집한 도면의 사본을 저장했나요?'))return
- await flushDraft()
- if(dirty&&backupState.textContent==='자동 저장 실패')return say('먼저 편집한 도면의 사본을 저장하세요.')
- try{Device.openUpdates()}catch{say('업데이트 페이지를 열 수 없습니다.')}
-}
 function menuIcon(path){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
  svg.setAttribute('viewBox','0 0 24 24')
