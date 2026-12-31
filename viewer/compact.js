@@ -5,7 +5,7 @@ const table=Uint32Array.from({length:256},(_,i)=>{
  for(let b=0;b<8;b++)i=i&1?(i>>>1)^0xedb88320:i>>>1
  return i
 })
-export async function compact(file,stage=()=>{},threshold=32*MiB){
+export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  const read=async(at,n)=>{
  if(at<0||at+n>file.size)invalid()
  return new DataView(await file.slice(at,at+n).arrayBuffer())
@@ -26,6 +26,7 @@ export async function compact(file,stage=()=>{},threshold=32*MiB){
  if(count===65535||len>24*MiB||!(base===start||base===0))invalid()
  const dir=await read(at,len),decoder=new TextDecoder(),entries=Object.create(null)
  const selected=[]
+ let skipped=0
  let axisStream,meta=0
  let total=0,bytes=0,found=false
  for(let i=0,q=0;i<count;i++){
@@ -36,6 +37,17 @@ export async function compact(file,stage=()=>{},threshold=32*MiB){
  const method=dir.getUint16(q+10,true),flags=dir.getUint16(q+8,true),crc=dir.getUint32(q+16,true)
  q+=46+namelen+dir.getUint16(q+30,true)+dir.getUint16(q+32,true)
  if(q>len)invalid()
+ // Preserve the archive offsets only. Image bytes never enter the geometry worker.
+ if(images&&/^materials\/.*\.(png|jpe?g)$/i.test(name)){
+  if(local>=start&&local+30+packed<=at&&!(flags&1)&&[0,8].includes(method)&&
+   size>0&&size<=16*MiB&&packed<=16*MiB&&size<=1100*packed&&(method!==0||size===packed)){
+   const token=new Uint8Array(4)
+   new DataView(token.buffer).setUint32(0,i)
+   token.axisImage={local,packed,size,crc,method,at}
+   entries[name]=token
+  }else skipped++
+  continue
+ }
  const main=/(^|\/)model\.dat$/i.test(name)
  if(!main&&!/^(meta\/meta\.dat|materials\/.*\/material\.xml|styles\/.*\/style\.xml)$/i.test(name))continue
  if(main&&found||name in entries||local<start||local>=at||flags&1||![0,8].includes(method))invalid()
@@ -89,5 +101,52 @@ export async function compact(file,stage=()=>{},threshold=32*MiB){
  entries[name]=buf
  }
  }
- return {head:head.buffer,entries,bytes,total,axisStream}
+ return {head:head.buffer,entries,bytes,total,axisStream,skipped}
+}
+
+// Validate dimensions before asking Android to decode a single bounded texture.
+function dimensions(bytes){
+ const d=new DataView(bytes.buffer)
+ if(d.getUint32(0)===0x89504e47&&d.getUint32(4)===0x0d0a1a0a&&d.getUint32(12)===0x49484452)
+  return [d.getUint32(16),d.getUint32(20),'image/png']
+ if(d.getUint16(0)===0xffd8){
+  let p=2
+  while(p+9<bytes.length&&bytes[p]===255){
+   while(bytes[p]===255)p++
+   const id=bytes[p++],n=d.getUint16(p)
+   if(n<2||p+n>bytes.length||id===218)break
+   if([192,193,194].includes(id))return [d.getUint16(p+5),d.getUint16(p+3),'image/jpeg']
+   p+=n
+  }
+ }
+ throw Error('image')
+}
+export async function readImage(file,ref,limit,maxPixels,active){
+ const {local,method,packed,size,crc,at}=ref
+ const h=new DataView(await file.slice(local,local+30).arrayBuffer())
+ if(h.getUint32(0,true)!==0x04034b50||h.getUint16(8,true)!==method)invalid()
+ const off=local+30+h.getUint16(26,true)+h.getUint16(28,true)
+ if(off+packed>at||size>16*MiB||packed>16*MiB)invalid()
+ const blob=file.slice(off,off+packed)
+ const stream=method===0?blob.stream():blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))
+ const reader=stream.getReader(),bytes=new Uint8Array(size)
+ let pos=0,hash=-1
+ try{
+  while(true){
+   const {done,value}=await reader.read()
+   if(done)break
+   if(!active()||pos+value.length>size)invalid()
+   bytes.set(value,pos)
+   for(let j=0;j<value.length;j++)hash=table[(hash^value[j])&255]^(hash>>>8)
+   pos+=value.length
+   if(value.length&&(pos>>20)!==((pos-value.length)>>20))await new Promise(r=>setTimeout(r,0))
+  }
+ }finally{await reader.cancel().catch(()=>{})}
+ if(pos!==size||(~hash>>>0)!==crc)throw Error('crc')
+ const [w,hgt,type]=dimensions(bytes)
+ if(!w||!hgt||w>16384||hgt>16384||w*hgt>maxPixels||!active())throw Error('image')
+ const scale=Math.min(1,limit/Math.max(w,hgt))
+ const opts={imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'}
+ if(scale<1)Object.assign(opts,{resizeQuality:'high',resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(hgt*scale))})
+ return createImageBitmap(new Blob([bytes],{type}),opts)
 }

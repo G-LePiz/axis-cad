@@ -1,5 +1,11 @@
 // Send transferable buffers once per mesh definition, independent of placement count.
-export function packScene(scene,materials){
+export function packScene(scene,materials,uvBudget=0){
+ let dropped=0
+ if(uvBudget)materials.forEach((mat,i)=>{
+  const src=scene.gltfMaterials[i],index=src?.pbrMetallicRoughness?.baseColorTexture?.index
+  const image=scene.textures[index]?.axisImage
+  if(image)mat.axisImage={...image,colorized:!!src.extras?.sketchup?.colorized}
+ })
  const transfer=new Set()
  let bytes=0,instances=0
  function node(n){
@@ -9,14 +15,19 @@ export function packScene(scene,materials){
  const resources=scene.meshResources.map(r=>[r.id,r.primitives.map(p=>{
   const {positions,normals,materialIndex,axisTag}=p
   const indices=positions.length/3<65536?new Uint16Array(p.indices):p.indices
-  for(const {buffer} of [positions,normals,indices]){
+  let uv
+  if(materials[materialIndex]?.axisImage&&p.uvs){
+   if(p.uvs.byteLength<=uvBudget){uv=p.uvs;uvBudget-=uv.byteLength}
+   else dropped++
+  }
+  for(const {buffer} of [positions,normals,indices,uv].filter(Boolean)){
    if(!transfer.has(buffer))bytes+=buffer.byteLength
    transfer.add(buffer)
   }
-  return {positions,normals,indices,materialIndex,axisTag}
+  return {uv,positions,normals,indices,materialIndex,axisTag}
  })])
  const root=node(scene.sceneHierarchy)
- return {direct:{resources,root,materials},transfer:Array.from(transfer),bytes,instances}
+ return {direct:{resources,root,materials,dropped},transfer:Array.from(transfer),bytes,instances}
 }
 
 export function unpackScene(T,data){
@@ -38,10 +49,12 @@ export async function stagedScene(T,data,update){
 function* buildScene(T,{resources,root,materials}){
  const palette=materials.map(m=>{
   const p=m.pbrMetallicRoughness,[r,g,b,a=1]=p.baseColorFactor,blend=m.alphaMode==='BLEND'
-  return new T.MeshStandardMaterial({color:new T.Color(r,g,b),metalness:p.metallicFactor,roughness:p.roughnessFactor,
+  const material=new T.MeshStandardMaterial({name:m.name||"",color:new T.Color(r,g,b),metalness:p.metallicFactor,roughness:p.roughnessFactor,
    side:m.doubleSided?T.DoubleSide:T.FrontSide,opacity:a,transparent:blend,depthWrite:!blend,alphaTest:m.alphaMode==='MASK'?0.5:0})
+  if(m.axisImage)material.userData.axisImage=m.axisImage
+  return material
  })
- const defs=new Map()
+ const defs=new Map(),flat=new Map()
  let count=0
  for(const [id,parts] of resources){
  defs.set(id,parts.map(p=>{
@@ -50,7 +63,13 @@ function* buildScene(T,{resources,root,materials}){
   geo.setAttribute('normal',new T.BufferAttribute(p.normals,3))
   geo.setIndex(new T.BufferAttribute(p.indices,1))
   geo.userData.axisTag=p.axisTag
-  return [geo,palette[p.materialIndex]]
+  let mat=palette[p.materialIndex]
+  if(p.uv)geo.setAttribute('uv',new T.BufferAttribute(p.uv,2))
+  else if(mat.userData.axisImage){
+   if(!flat.has(mat)){const fallback=mat.clone();delete fallback.userData.axisImage;flat.set(mat,fallback)}
+   mat=flat.get(mat)
+  }
+  return [geo,mat]
  }))
  if(++count%128===0)yield '형상 정의 '+count+' / '+resources.length
  }

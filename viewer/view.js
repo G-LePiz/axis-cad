@@ -1,3 +1,4 @@
+import {presentation} from './style.js'
 import {stagedScene} from './direct.js'
 import {modelTools} from './tools.js'
 import * as T from 'three'
@@ -35,19 +36,19 @@ function open(file,textures=true){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.27.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 0.28.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
  version=h.match(/\{[0-9.]+\}/)?.[0]||'버전 정보 없음'
  }).catch(()=>{version='헤더 확인 실패'})
  const elapsed=()=>Math.round(performance.now()-started)+' ms'
- el('s3Report').onclick=()=>window.saveBytes('txt',new TextEncoder().encode([...diag,version,outcome,tools?.report()||''].join('\n')))
+ el('s3Report').onclick=()=>window.saveBytes('txt',new TextEncoder().encode([...diag,version,outcome,tools?.report()||'',style?.report()||''].join('\n')))
  el('s3Info').textContent=''
- let tools,live=true,worker,model,renderer,controls,resize,url,frame=0,timer
+ let tools,style,live=true,worker,model,renderer,controls,resize,url,frame=0,timer
  const stopWorker=()=>{clearTimeout(timer);worker?.terminate();worker=null;if(url)URL.revokeObjectURL(url);url=null}
  cleanup=()=>{
- live=false;stopWorker();cancelAnimationFrame(frame);resize?.disconnect();tools?.dispose();controls?.dispose()
+ live=false;stopWorker();cancelAnimationFrame(frame);resize?.disconnect();style?.dispose();tools?.dispose();controls?.dispose()
  release(model)
  if(renderer){renderer.domElement.remove();renderer.dispose();renderer.forceContextLoss()}
  retry.onclick=null;bar.onclick=null;cleanup=()=>{}
@@ -75,9 +76,9 @@ function open(file,textures=true){
  const tight=available!==null&&available<1024
  const large=file.size>64*1024*1024
  if(large&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
- if((file.size>256*1048576||tight&&large)&&/\.skp$/i.test(file.name)){textures=false;stage('대형 SKP · 자동 경량 보기')}
- else if(large&&textures&&/\.skp$/i.test(file.name))textures=!confirm('재질 이미지를 생략하고 가볍게 열까요? 취소하면 이미지까지 읽습니다.')
- diag.push(textures?'기본 보기':'재질 이미지 생략')
+ const skp=/\.skp$/i.test(file.name)
+ if(skp&&available!==null&&available<192)textures=false
+ diag.push(!textures?'재질 이미지 생략':skp&&(large||tight)?'선택 재질 보기':'기본 보기')
  try{
  url=URL.createObjectURL(new Blob([el('reader3').textContent],{type:'text/javascript'}))
  worker=new Worker(url)
@@ -100,11 +101,17 @@ function open(file,textures=true){
  const storage=await key
  if(!live){release(result.scene);return}
  model=result.scene
+ // Keep translucent finishes from occluding the surfaces behind them.
+ if(skp)model.traverse(o=>{
+  if(o.isMesh)for(const m of [].concat(o.material)){
+   if(m.opacity<1){m.transparent=true;m.depthWrite=false;m.alphaTest=0}
+  }
+ })
  const bounds=new T.Box3().setFromObject(model),center=bounds.getCenter(new T.Vector3()),size=bounds.getSize(new T.Vector3())
  if(bounds.isEmpty()||!Number.isFinite(size.length())||!size.length())return fail('표시할 수 있는 면이 없습니다.')
  const scene=new T.Scene()
  model.position.sub(center);scene.add(model)
- scene.add(new T.HemisphereLight(0xffffff,0xb1c2d8,1.95))
+ const sky=new T.HemisphereLight(0xffffff,0xb1c2d8,1.95);scene.add(sky)
  const sun=new T.DirectionalLight(0xfff6df,2.05)
  sun.position.set(-3,7,4);scene.add(sun)
  let triangles=0
@@ -118,8 +125,8 @@ function open(file,textures=true){
  host.append(canvas)
  controls=new OrbitControls(camera,canvas)
  controls.minZoom=.08;controls.maxZoom=500;controls.screenSpacePanning=true
- const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){renderer.render(scene,camera);tools?.update()}})}
- controls.addEventListener('change',draw)
+ const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){style.render(camera,tools)}})}
+ style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag})
  const ortho=camera
  const perspective=new T.PerspectiveCamera(60,1,Math.min(.025,radius/1000),radius*40+10)
  const switchTo=cam=>{
@@ -140,7 +147,7 @@ function open(file,textures=true){
  s.theta-=(e.clientX-look.x)*.006;s.phi=T.MathUtils.clamp(s.phi+(e.clientY-look.y)*.006,.08,Math.PI-.08)
  look.x=e.clientX;look.y=e.clientY
  controls.target.copy(camera.position).add(dir.setFromSpherical(s))
- camera.lookAt(controls.target);draw()
+ camera.lookAt(controls.target);style.moving()
  })
  const navigate=(action,point)=>{
  if(action==='collision'){collision=point;return}
@@ -148,14 +155,17 @@ function open(file,textures=true){
  if(['page','recall','home','perspective'].includes(action))leave()
  if(action==='page'){
  const vector=([x,y,z])=>new T.Vector3(x,z,-y)
+ if(![point.eye,point.target].every(a=>a?.length===3&&a.every(Number.isFinite)))return
  const pos=vector(point.eye).multiplyScalar(.0254).sub(center),target=vector(point.target).multiplyScalar(.0254).sub(center)
  if(!(pos.distanceTo(target)>1e-6))return
  const cam=point.parallel?ortho:perspective
  cam.position.copy(pos);cam.far=Math.max(cam.far,pos.length()+radius*3)
+ if(!point.parallel)cam.near=Math.max(.001,Math.min(.025,pos.distanceTo(target)*.002))
  cam.up.set(0,1,0)
- if(point.up&&vector(point.up).lengthSq()>0)cam.up.copy(vector(point.up).normalize())
+ if(point.up?.length===3&&point.up.every(Number.isFinite)&&vector(point.up).lengthSq()>0)cam.up.copy(vector(point.up).normalize())
+ if(Math.abs(cam.up.dot(target.clone().sub(pos).normalize()))>.99999)cam.up.set(0,0,-1)
  cam.zoom=point.parallel&&point.orthoHeight>0?2*ortho.top/(point.orthoHeight*.0254):1
- if(!point.parallel)cam.fov=T.MathUtils.clamp(point.fov||35,5,145)
+ if(!point.parallel)cam.fov=Number.isFinite(point.fov)&&point.fov>0?T.MathUtils.clamp(point.fov,1,170):35
  cam.updateProjectionMatrix();controls.target.copy(target);switchTo(cam);return
  }
  if(action==='remember')return {perspective:camera===perspective,pos:camera.position.clone(),target:controls.target.clone(),zoom:camera.zoom,up:camera.up.clone(),fov:camera.fov}
@@ -188,7 +198,7 @@ function open(file,textures=true){
  }else{
  dir.y=0;dir.normalize().multiplyScalar(action==='forward'?.5:-.5)
  if(collision&&walking&&tools?.blocked(camera.position,dir))return
- camera.position.add(dir);controls.target.add(dir)
+ camera.position.add(dir);controls.target.add(dir);style.moving()
  }
  controls.update();draw()
  }
@@ -211,12 +221,16 @@ function open(file,textures=true){
  function layout(){
  const w=host.clientWidth,h=host.clientHeight
  if(!w||!h)return
- renderer.setPixelRatio(Math.min(2,devicePixelRatio,Math.sqrt((tight?1500000:large||triangles>500000?2500000:5000000)/(w*h))))
- renderer.setSize(w,h,false)
+ style.layout(w,h)
+ const oldTop=ortho.top
  const half=radius*Math.max(1,h/w)
  ortho.top=half;ortho.bottom=-half;ortho.right=half*w/h;ortho.left=-ortho.right
  ortho.updateProjectionMatrix();perspective.aspect=w/h;perspective.updateProjectionMatrix()
- if(first){first=false;fit(iso.clone())}else draw()
+ if(first){first=false;fit(iso.clone());tools?.initialPage()}
+ else{
+  if(oldTop>0&&camera===ortho){ortho.zoom*=ortho.top/oldTop;ortho.updateProjectionMatrix()}
+  draw()
+ }
  }
  resize=new ResizeObserver(layout);resize.observe(host)
  const dirs={top:[0,1,0.000001],front:[0,0,1],side:[1,0,0],iso:[1,1,1]}
@@ -231,7 +245,9 @@ function open(file,textures=true){
  }
  el('s3Info').textContent='삼각형 '+Math.round(triangles).toLocaleString()+'개 · '+[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'+(data.missing?' · 일부 객체 누락':'')+(missingImage?' · 이미지 일부 누락':'')+(!textures?' · 경량 보기':'')
  outcome=elapsed()+' · 모델 구성 완료 · '+el('s3Info').textContent
- tools=modelTools({model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
+ const info=document.createElement('span')
+ info.id='s3Quality';el('s3Info').append(info)
+ tools=modelTools({file,info,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
  status.hidden=true;bar.hidden=false;layout()
  }catch(e){console.error(e);fail('3D 화면을 만들지 못했습니다. 모델 형식 또는 메모리를 확인하세요.')}
  }

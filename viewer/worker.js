@@ -5,7 +5,8 @@ self.onmessage=async({data:{file,textures,available}})=>{
  try{
  const skp=/\.skp$/i.test(file.name)
  const axisStage=stage=>self.postMessage({stage})
- const part=skp&&!textures?await compact(file,axisStage):null
+ const defer=skp&&textures&&(file.size>64*1048576||available!=null&&available<1024)
+ const part=skp&&(!textures||defer)?await compact(file,axisStage,32*1048576,defer):null
  const data=part?.head||await file.arrayBuffer()
  let hidden=[],pages=[]
  let result=data,missing=0
@@ -20,8 +21,9 @@ self.onmessage=async({data:{file,textures,available}})=>{
  hidden=Object.keys(scene.layerHidden).filter(t=>scene.layerHidden[t])
  missing=scene.unreadRootEntities||0
  self.postMessage({stage:'면과 재질 준비 중'})
- if(!textures){
- const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene))
+ if(!textures||defer&&part){
+ const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene),defer?Math.min(64,Math.max(4,(available??2048)/48))*1048576:0)
+ direct.skipped=part?.skipped||0
  axisStage('경량 메시 직접 전송 · '+(bytes/1048576).toFixed(2)+' MiB · 정의 '+direct.resources.length+'개 · 노드 '+instances+'개')
  self.postMessage({direct,missing,hidden,pages},transfer)
  return

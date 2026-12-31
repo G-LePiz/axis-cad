@@ -1,3 +1,4 @@
+import {surfaceCache} from './surfaces.js'
 import {alignControls} from './registration.mjs'
 import {meshIndex} from './spatial.mjs'
 import {sectionCap} from './caps.js'
@@ -5,7 +6,7 @@ import * as T from 'three'
 const el=id=>document.getElementById('s3'+id)
 const mm=n=>(n*1000).toLocaleString('ko-KR',{maximumFractionDigits:1})
 const normalTag=t=>typeof t==='string'&&t!=='Layer0'&&t!=='Untagged'?t:''
-export function modelTools({model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
+export function modelTools({file,info,available,skipped,dropped,model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
  const abort=new AbortController()
  const listen=(node,type,fn)=>node.addEventListener(type,fn,{signal:abort.signal})
  const hint=el('Hint'),defaultHint='한 손가락 회전 · 두 손가락 이동 및 확대'
@@ -88,7 +89,7 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  pageList.replaceChildren()
  pages.forEach((page,i)=>pageList.add(new Option(page.name||'장면 '+(i+1),String(i))))
  el('Page').hidden=pageList.hidden=!pages.length
- listen(el('Page'),'click',()=>{
+ const applyPage=()=>{
  const page=pages[Number(pageList.value)]
  if(!page)return
  eye=false
@@ -98,7 +99,15 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  }
  if(page.useCamera!==false&&page.eye&&page.target)navigate('page',page)
  hint.textContent='장면 · '+page.name
- })
+ }
+ listen(el('Page'),'click',applyPage)
+ function initialPage(){
+  const i=pages.findIndex(p=>p.selected)
+  if(i<0)return
+  pageList.value=String(i)
+  applyPage()
+  diag.push('저장된 장면 적용 · '+(i+1))
+ }
  const collision=el('Collision')
  collision.setAttribute('aria-pressed','true')
  listen(collision,'click',()=>{
@@ -121,7 +130,7 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  }
  function removeCap(){
  clearTimeout(capTimer)
- if(cutMesh){scene.remove(cutMesh);cutMesh.geometry.dispose();cutMesh.material.dispose();cutMesh=null}
+ if(cutMesh){scene.remove(cutMesh);cutMesh.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});cutMesh=null}
  }
  function scheduleCap(){
  removeCap()
@@ -131,7 +140,7 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  try{
  cutMesh=sectionCap(meshes,plane)
  if(cutMesh)scene.add(cutMesh)
- hint.textContent=cutMesh?'닫힌 단면 채움 · 주황색':'닫힌 단면을 찾지 못했습니다'
+ hint.textContent=cutMesh?'닫힌 단면 · 경계와 채움':'닫힌 단면을 찾지 못했습니다'
  }catch(e){hint.textContent=e.message}
  draw()
  },140)
@@ -179,7 +188,7 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  function choose(o){
  if(chosen){
  const saved=originals.get(chosen)
- for(const m of [].concat(chosen.material))m.dispose()
+ for(const m of [].concat(chosen.material)){savedMaps.delete(m);m.dispose()}
  chosen.material=saved;originals.clear()
  }
  chosen=o;envelope=null
@@ -323,17 +332,23 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  })
  for(const {o} of meshes)for(const m of [].concat(o.material))if(m.map){
  savedMaps.set(m,m.map)
- m.map.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy())
+ m.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
  m.map.colorSpace=T.SRGBColorSpace;m.map.needsUpdate=true
  }
  model.updateMatrixWorld(true)
  const index=meshIndex(meshes)
  const maps=el('Maps')
  maps.hidden=!savedMaps.size;maps.setAttribute('aria-pressed','true')
+ const surfaces=surfaceCache({file,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped})
  listen(maps,'click',()=>{
  choose(null)
  const on=maps.getAttribute('aria-pressed')!=='true'
- for(const [m,map] of savedMaps){m.map=on?map:null;m.needsUpdate=true}
+ for(const [m,map] of savedMaps){m.map=on?map:null
+ if(m.userData.baseRGB){
+  if(on&&!m.userData.axisImage?.colorized)m.color.setRGB(1,1,1)
+  else m.color.fromArray(m.userData.baseRGB)
+ }
+ m.needsUpdate=true}
  maps.setAttribute('aria-pressed',String(on));draw()
  })
  const inputs=new Map()
@@ -423,7 +438,8 @@ export function modelTools({model,scene,center,storage,pages,getCamera,navigate,
  })
  el('Tools').hidden=false;show('');applyTags()
  diag.push('표시 태그 그룹 '+tags.size+'개 · 메시 '+meshes.length+'개')
- return {update,blocked,report:index.report,dispose(){
+ return {initialPage,surfaces,update,blocked,report:()=>index.report()+'\n'+(surfaces?.report()||''),dispose(){
+ surfaces?.dispose()
  align.cancel()
  removeCap()
  choose(null);for(const [m,map] of savedMaps)m.map=map

@@ -15,6 +15,14 @@ def prepare():
     replace('primitives.push({\n        positions,\n        normals,\n        uvs,\n        indices,\n        backTriangles:', 'primitives.push({\n        axisTag: group.axisTag, positions, normals, uvs, indices,\n        backTriangles:')
     replace('const gltfNode = {};\n    if (node.name)', 'const gltfNode = {extras:{axisGroup:node.ownLayer||""}};\n    if (node.name)')
     replace('material: prim.materialIndex\n      });\n    }\n    if (gltfPrimitives.length', 'material: prim.materialIndex, extras:{axisTag:prim.axisTag}\n      });\n    }\n    if (gltfPrimitives.length')
+    # Index a deferred image by identity, without decoding or hashing its pixels.
+    replace('let mimeType = sniffImageMime(data);',"""if (data.axisImage) {
+      const i=textures.length;
+      textures.push({axisImage:data.axisImage});
+      indexByObject.set(data,i);
+      return i;
+    }
+    let mimeType = sniffImageMime(data);""")
     # The small-file path stays synchronous. Share its material/layer handling
     # with a streamed VFF path, excluding annotation scans needing random access.
     replace('const builder = new GeometryBuilder();','const builder = el.axisBuilder ?? new GeometryBuilder();')

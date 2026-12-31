@@ -80,7 +80,7 @@ function warningText(code){
  return names.filter((s,i)=>code&(1<<i)).join(', ')||'추가 경고 정보 없음'
 }
 function errorReport(){
- return ['AXIS CAD 0.27.0',...deviceDetails(),'최근 기록 (UTC, 최대 12건)',...recent].join('\n')
+ return ['AXIS CAD 0.28.0',...deviceDetails(),'최근 기록 (UTC, 최대 12건)',...recent].join('\n')
 }
 function previewMenu(){
  let list=(paper||currentScene).inserts

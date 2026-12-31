@@ -3,7 +3,7 @@ import * as T from 'three'
 // Work in model-centred metres. Open cuts and ambiguous branches remain empty.
 export function sectionCap(meshes,plane){
  const n=plane.normal,u=new T.Vector3(...(n.x?[0,1,0]:[1,0,0])),v=n.clone().cross(u)
- const base=plane.coplanarPoint(new T.Vector3()),vertices=[],edges=new Map(),adj=new Map()
+ const base=plane.coplanarPoint(new T.Vector3()),vertices=[],border=[],edges=new Map(),adj=new Map()
  const p=[new T.Vector3(),new T.Vector3(),new T.Vector3()],d=[0,0,0]
  let budget=900000
  const key=q=>q.toArray().map(x=>Math.round(x*1e5)).join('/')
@@ -73,6 +73,12 @@ export function sectionCap(meshes,plane){
  }
  for(const {ring,holes,depth} of rings){
  if(depth%2)continue
+ for(const loop of [ring,...holes])for(let i=0;i<loop.length;i++){
+  for(const q of [loop[i],loop[(i+1)%loop.length]]){
+   const t=base.clone().addScaledVector(u,q.x).addScaledVector(v,q.y).addScaledVector(n,2e-5)
+   border.push(t.x,t.y,t.z)
+  }
+ }
  const pts=ring.concat(...holes)
  for(const triangle of T.ShapeUtils.triangulateShape(ring,holes))for(const i of triangle){
  const q=pts[i],t=base.clone().addScaledVector(u,q.x).addScaledVector(v,q.y).addScaledVector(n,1e-5)
@@ -82,5 +88,10 @@ export function sectionCap(meshes,plane){
  if(!vertices.length)return null
  const geometry=new T.BufferGeometry()
  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
- return new T.Mesh(geometry,new T.MeshBasicMaterial({color:0xffbc69,side:T.DoubleSide}))
+ const cap=new T.Mesh(geometry,new T.MeshBasicMaterial({color:0x686868,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}))
+ const contour=new T.BufferGeometry()
+ contour.setAttribute('position',new T.Float32BufferAttribute(border,3))
+ const line=new T.LineSegments(contour,new T.LineBasicMaterial({color:0x101010}))
+ line.renderOrder=2;cap.add(line)
+ return cap
 }
