@@ -105,6 +105,96 @@ public class Main extends Activity {
  }
  private volatile int scanGeneration;
  private volatile java.util.Set<String> scanned=java.util.Collections.emptySet();
+ private final java.util.concurrent.ExecutorService thumbnails=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private void thumbnail(String choice,int id){
+  thumbnails.execute(()->{
+   try{
+    if(!scanned.contains(choice)){
+     org.json.JSONArray items=new org.json.JSONArray(getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]"));
+     int i=0;
+     while(i<items.length()&&!choice.equals(items.getJSONObject(i).getString("uri")))i++;
+     if(i==items.length())return;
+    }
+    byte[] image;
+    try(InputStream stream=getContentResolver().openInputStream(Uri.parse(choice))){
+     image=embedded(new DataInputStream(new BufferedInputStream(stream)));
+    }
+    if(image==null)return;
+    android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+    opt.inJustDecodeBounds=true;
+    android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,opt);
+    int side=Math.max(opt.outWidth,opt.outHeight);
+    if(side<3||side>8192)return;
+    opt.inJustDecodeBounds=false;
+    opt.inSampleSize=1;
+    while(side/opt.inSampleSize>320)opt.inSampleSize*=2;
+    android.graphics.Bitmap bmp=android.graphics.BitmapFactory.decodeByteArray(image,0,image.length,opt);
+    if(bmp==null)return;
+    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+    bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,bytes);
+    bmp.recycle();
+    String js="window.showThumb?.("+id+",'"+Base64.encodeToString(bytes.toByteArray(),Base64.NO_WRAP)+"')";
+    runOnUiThread(()->{if(isEditorAvailable())web.evaluateJavascript(js,null);});
+   }catch(Exception ignored){}
+  });
+ }
+ static int little(byte[] b,int i){return (b[i]&255)|((b[i+1]&255)<<8)|((b[i+2]&255)<<16)|(b[i+3]<<24);}
+ static byte[] embedded(DataInputStream in)throws IOException{
+  final int limit=2048*1024;
+  byte[] h=new byte[64];in.readFully(h);
+  if(h[0]=='A'&&h[1]=='C'){
+   int pos=little(h,13);
+   if(pos<64||pos>limit||in.skipBytes(pos-64)!=pos-64)return null;
+   byte[] header=new byte[21];in.readFully(header);
+   int count=header[20]&255;
+   for(int i=0;i<count;i++){
+    byte[] entry=new byte[9];in.readFully(entry);
+    int type=entry[0],size=little(entry,5),skip=little(entry,1)-pos-21-9*(i+1);
+    if(type!=2&&type!=6)continue;
+    if(size<40||size>limit||skip<0||skip>limit||in.skipBytes(skip)!=skip)return null;
+    byte[] data=new byte[size+(type==2?14:0)];
+    in.readFully(data,data.length-size,size);
+    if(type==2){
+     if(little(data,14)!=40)return null;
+     int bits=data[28]&255,colors=little(data,46);
+     if(colors==0&&bits<=8)colors=1<<bits;
+     if(colors<0||colors>256)return null;
+     java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+     b.put((byte)'B').put((byte)'M').putInt(data.length).putInt(0).putInt(54+4*colors);
+    }
+    return data;
+   }
+   return null;
+  }
+  // SketchUp ZIP local header follows the version preamble.
+  byte[] prefix=new byte[4096];System.arraycopy(h,0,prefix,0,64);
+  int n=64;
+  while(n<prefix.length){int got=in.read(prefix,n,prefix.length-n);if(got<0)break;n+=got;}
+  for(int i=0;i+30<n;i++){
+   if(little(prefix,i)!=0x04034b50)continue;
+   int len=little(prefix,i+26)&65535,start=i+30+len+(little(prefix,i+28)&65535);
+   if(start>n||!new String(prefix,i+30,len,"UTF-8").equalsIgnoreCase("meta/model_thumbnail.png"))continue;
+   InputStream source=new SequenceInputStream(new ByteArrayInputStream(prefix,start,n-start),in);
+   java.util.zip.Inflater decoder=new java.util.zip.Inflater(true);
+   try{
+    if(prefix[i+8]==8)source=new java.util.zip.InflaterInputStream(source,decoder);
+    else if(prefix[i+8]!=0)return null;
+    DataInputStream png=new DataInputStream(source);
+    ByteArrayOutputStream out=new ByteArrayOutputStream();
+    DataOutputStream d=new DataOutputStream(out);
+    long sig=png.readLong();if(sig!=0x89504e470d0a1a0aL)return null;
+    d.writeLong(sig);
+    for(int j=0;j<512;j++){
+     int length=png.readInt(),kind=png.readInt();
+     if(length<0||length>limit-out.size())return null;
+     d.writeInt(length);d.writeInt(kind);
+     byte[] chunk=new byte[length+4];png.readFully(chunk);d.write(chunk);
+     if(kind==0x49454e44)return out.toByteArray();
+    }
+   }finally{decoder.end();}
+  }
+  return null;
+ }
  private boolean storageAllowed(){
   if(Build.VERSION.SDK_INT>=30)return Environment.isExternalStorageManager();
   return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==0;
@@ -233,6 +323,7 @@ public class Main extends Activity {
    web.evaluateJavascript("if(typeof freeFrame==='function'){dropNavigationMap();freeFrame();dropSheet();memoryHint=0;if(motionPad){dropMotionPad();requestDraw()}}",null);
  }
  protected void onDestroy(){
+  thumbnails.shutdownNow();
   if(monitor!=null)getWindow().removeOnFrameMetricsAvailableListener(monitor);
   editorGone=true;
   dialogs.dismiss();
@@ -313,6 +404,7 @@ public class Main extends Activity {
   web.addJavascriptInterface(new Object(){
    @JavascriptInterface public boolean hasStorage(){return storageAllowed();}
    @JavascriptInterface public void allowStorage(){runOnUiThread(Main.this::askStorage);}
+   @JavascriptInterface public void previewFile(String uri,int id){thumbnail(uri,id);}
    @JavascriptInterface public void scanFiles(String format,int request){scanStorage(format,request);}
    @JavascriptInterface public String recentFiles(){return getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]");}
    @JavascriptInterface public void chooseRecent(String uri){recentChoice=uri==null?"":uri;}

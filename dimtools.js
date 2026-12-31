@@ -161,7 +161,7 @@ function dimensionDXF(list){
  }
  line(a,p);line(b,q);line(p,q)
  for(const end of [p,q]){const step=mul(add(u,v),h*.4);line(sub(end,step),add(end,step))}
- const label=String(number(n)),text=new CAD.TextEntity(label)
+ const label=String(Number(n.toFixed(digits))),text=new CAD.TextEntity(label)
  text.insertPoint=point(sub(mid,mul(u,h*label.length*.33)))
  text.height=h;text.rotation=angle(u);dim.block.entities.add(text)
  }

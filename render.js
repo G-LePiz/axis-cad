@@ -171,7 +171,7 @@ function paint(nested=false,left=0,top=0,right=W,bottom=H){
 // annotation layout that repositions the label to keep it within the view.
 function dimensionText(n){
  const value=number(!units?n:meters?n*units/1000:n*units)
- return value.toLocaleString('ko-KR',{maximumFractionDigits:digits})+(!units?' 도면 단위':meters?' m':'')
+ return value.toLocaleString('ko-KR',{maximumFractionDigits:showDecimals?digits:0})+(!units?' 도면 단위':meters?' m':'')
 }
 function dimensionObstacles(){
  const occupied=[]

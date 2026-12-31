@@ -55,6 +55,7 @@ function select(m,repaint=true){
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
  if(placing){placing.bitmap.close();placing=null}
  if(paper&&m!=='이동')return say('모델에서 측정과 편집을 이용하세요')
+ while(measureFuture.length&&!measureFuture.at(-1).record)measureFuture.pop()
  active=null;batch=[];finish.hidden=!['다중 선택','폴리선','영역 선택'].includes(m)&&!multiModes.includes(m);logBtn.hidden=!kinds.includes(m);hover=null;mode=m;pts=[];sel=-1;if(repaint)draw()
  Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)))
  siteBtn.classList.toggle('on',siteModes.includes(m))
@@ -96,9 +97,7 @@ undo.onclick=()=>{
  if(multiSet.size)return select(mode)
  if(correction||placing)return select('이동')
  if(kinds.includes(mode)){
- if(pts.length||batch.length){if(batch.length)batch.pop();else pts.pop();progress()}
- else if(active){select(mode);say('기록은 결과 목록에서 삭제할 수 있습니다')}
- else say('취소할 측정점이 없습니다')
+ stepMeasure(false)
  }else if(mode==='폴리선'&&pts.length){pts.pop();draw()}else if(pts.length||sel>=0)select(mode);else back(false)
 }
 finish.onclick=()=>mode==='폴리선'?finishPoly():['영역 선택','다중 선택'].includes(mode)?editFinish():finishMeasure()
@@ -122,7 +121,13 @@ Array.from(bar.children).forEach((b,i)=>b.onclick=()=>{
  else if(i<4)menu(b.textContent,tools[i],runTool)
  else if(i===4)layers()
  else if(i===5)fit()
- else menu('보기와 정밀 입력',['화면 설정','집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
+ else menu('보기와 정밀 입력',['화면 설정','측정 소수점 · '+(showDecimals?'ON':'OFF'),'집중 모드','주요 영역','확대','축소','참조 비교','좌표로 점 입력',...(units?[meters?'mm로 표시':'m로 표시']:[])],t=>{
+ if(t.startsWith('측정 소수점')){
+  showDecimals=!showDecimals
+  if(showDecimals&&!digits)digits=3
+  saveDecimalMode()
+  return refresh()
+ }
  if(t==='화면 설정')return workspaceMenu()
  if(t==='집중 모드')return setFocus(true)
  if(t==='참조 비교')return referenceMenu()
@@ -560,7 +565,9 @@ function enterPoint(){
 }
 precision.onclick=enterPoint
 layerSide.onclick=layers
-redoSide.onclick=()=>back(true)
+measureUndo.onclick=()=>stepMeasure(false)
+measureRedo.onclick=()=>stepMeasure(true)
+redoSide.onclick=()=>kinds.includes(mode)?stepMeasure(true):back(true)
 
 function saveBytes(ext,bytes){
  if(window.Device){
@@ -586,10 +593,36 @@ function pickHomeFile(format,uri=''){
  Device.chooseRecent(uri)
  file.click()
 }
+let thumbId=0
+const thumbObserver=new IntersectionObserver(entries=>{
+ for(const entry of entries){
+  if(!entry.isIntersecting)continue
+  const el=entry.target
+  thumbObserver.unobserve(el)
+  window.Device?.previewFile?.(el.dataset.uri,+el.dataset.thumb)
+ }
+})
+function watchThumb(el,uri){
+ el.dataset.uri=uri
+ el.dataset.thumb=++thumbId
+ thumbObserver.observe(el)
+}
+function showThumb(id,data){
+ const el=document.querySelector('[data-thumb="'+id+'"]')
+ if(!el)return
+ const img=new Image()
+ img.alt=el.textContent
+ img.onload=()=>{el.classList.add('hasThumb');el.replaceChildren(img)}
+ img.src='data:image/png;base64,'+data
+}
+function clearThumbRows(root){
+ root.querySelectorAll('[data-thumb]').forEach(el=>thumbObserver.unobserve(el))
+ root.replaceChildren()
+}
 function showFileHome(){
  homeFormat=''
  fileHome.hidden=false
- homeList.replaceChildren()
+ clearThumbRows(homeList)
  const files=JSON.parse(Device.recentFiles()).filter(item=>/\.(dwg|skp)$/i.test(item.name))
  for(const item of files){
   const format=item.name.slice(-3).toLowerCase()
@@ -605,6 +638,7 @@ function showFileHome(){
   row.append(badge,name)
   row.onclick=()=>pickHomeFile(format,item.uri)
   homeList.append(row)
+  watchThumb(badge,item.uri)
  }
  if(!files.length)homeList.textContent='열어 본 DWG와 SKP 파일이 여기에 표시돼요.'
 }
@@ -624,7 +658,7 @@ function closeLibrary(){
  Device.scanFiles('',++libraryRequest)
  library.hidden=true
  libraryFiles=libraryMatches=[]
- libraryRows.replaceChildren()
+ clearThumbRows(libraryRows)
 }
 function openLibrary(format){
  libraryFormat=format
@@ -636,7 +670,7 @@ function openLibrary(format){
 function refreshLibrary(){
  if(!libraryFormat)return
  libraryFiles=libraryMatches=[]
- libraryRows.replaceChildren()
+ clearThumbRows(libraryRows)
  libraryMore.hidden=true
  const allowed=Device.hasStorage()
  libraryPermission.hidden=allowed
@@ -656,7 +690,7 @@ function libraryBatch(request,files,done){
 function filterLibrary(){
  const query=librarySearch.value.trim().toLowerCase()
  libraryMatches=libraryFiles.filter(([name,path])=>!query||name.toLowerCase().includes(query)||path.toLowerCase().includes(query))
- libraryRows.replaceChildren()
+ clearThumbRows(libraryRows)
  libraryShown=0
  libraryStatus.textContent=libraryMatches.length?libraryMatches.length+'개 · 최근 수정순':'일치하는 파일이 없어요.'
  appendLibrary()
@@ -664,10 +698,16 @@ function filterLibrary(){
 function appendLibrary(){
  for(const [name,path,size,time,uri] of libraryMatches.slice(libraryShown,libraryShown+80)){
   const row=document.createElement('button')
-  row.textContent=name
+  const badge=document.createElement('b')
+  badge.textContent=libraryFormat.toUpperCase()
+  badge.className=libraryFormat
+  const label=document.createElement('span')
+  label.textContent=name
+  row.append(badge,label)
+  watchThumb(badge,uri)
   const meta=document.createElement('small')
   meta.textContent=path+' · '+(size/1e6).toFixed(1)+' MB · '+new Date(time).toLocaleDateString('ko-KR')
-  row.append(meta)
+  label.append(meta)
   row.onclick=()=>pickHomeFile(libraryFormat,uri)
   libraryRows.append(row)
   libraryShown++
