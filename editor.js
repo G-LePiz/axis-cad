@@ -71,6 +71,12 @@ function menu(title,options,action,hint=''){
  if(!panel.open)panel.showModal()
 }
 closeBtn.onclick=()=>panel.close()
+function handleAndroidBack(){
+ if(closeAppUpdate())return
+ const dialog=document.querySelector('dialog[open]')
+ if(dialog){dialog.close();return}
+ DeviceExit.confirmExit(dirty)
+}
 function update(){info.textContent=label+'   ·   '+rows.length.toLocaleString()+'개   ·   '+'레이어 '+layer}
 function commit(next){let first=0,a=rows.length,b=next.length
  while(first<a&&first<b&&rows[first]===next[first])first++

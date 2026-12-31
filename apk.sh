@@ -8,7 +8,7 @@ WORK=$(mktemp -d out/apk.XXXXXXXX)
 mkdir -p "$WORK/assets" "$WORK/classes"
 cp ../../FieldCAD.html "$WORK"/assets/index.html
 cp viewer-LICENSES.txt COPYING pretendard-LICENSE shx-LICENSE acad-LICENSE "$WORK"/assets/
-java -jar "${ECJ:-../sdk/ecj.jar}" -nowarn -1.8 -proc:none -classpath "$J" -d "$WORK"/classes Main.java CopyCheck.java ReleaseNotice.java UpdateFile.java UpdateFlow.java
+java -jar "${ECJ:-../sdk/ecj.jar}" -nowarn -1.8 -proc:none -classpath "$J" -d "$WORK"/classes Main.java EditorDialogs.java CopyCheck.java ReleaseNotice.java UpdateFile.java UpdateFlow.java
 "$T/d8" --min-api 26 --lib "$J" --output "$WORK" "$WORK"/classes/local/fieldcad/editor/*.class
 "$T/aapt2" compile --dir res -o "$WORK"/res.zip
 "$T/aapt2" link -I "$J" --manifest AndroidManifest.xml -A "$WORK"/assets -o "$WORK"/base.apk "$WORK"/res.zip

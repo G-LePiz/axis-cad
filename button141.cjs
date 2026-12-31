@@ -9,8 +9,9 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
  await p.goto('https://axis.test')
  await p.waitForFunction(()=>typeof rows!=='undefined'&&W>0)
  await p.evaluate(()=>{
-  window.updates=0;window.deleted=0;window.initial=rows
+  window.updates=0;window.deleted=0;window.initial=rows;window.exitRequests=[]
   window.Device={openUpdates:()=>updates++,cancelUpdate(){},requestVersion(){},draftHeader:()=>null,clearDraft:()=>deleted++}
+  window.DeviceExit={confirmExit:hasEdits=>exitRequests.push(hasEdits)}
  })
  const button=name=>p.getByRole('button',{name,exact:true}).click({timeout:4000})
  const settings=async name=>{await p.click('#settingsBtn');await button(name)}
@@ -31,16 +32,22 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:ass
   await check()
   await button('앱 업데이트')
   assert(await p.locator('#updateDialog').isVisible())
-  await p.click('#updateCancel')
+  await p.evaluate(()=>handleAndroidBack())
+  assert(!await p.locator('#updateDialog').isVisible())
   await p.click('#bar button:last-child')
   assert(!(await options()).includes('앱 업데이트'))
-  await p.click('#closeBtn')
+  await p.evaluate(()=>handleAndroidBack())
+  assert(!await p.locator('#panel').isVisible())
  }
  assert.equal(await p.evaluate(()=>updates),sizes.length)
+ await p.evaluate(()=>handleAndroidBack())
+ assert.deepEqual(await p.evaluate(()=>exitRequests),[false])
  await p.evaluate(()=>{dirty=true})
  await settings('앱 업데이트')
  await p.click('#updateCancel')
  assert.equal(await p.evaluate(()=>updates),sizes.length+1)
+ await p.evaluate(()=>handleAndroidBack())
+ assert.deepEqual(await p.evaluate(()=>exitRequests),[false,true])
  p.once('dialog',d=>d.dismiss())
  await settings('복구본 삭제')
  assert.equal(await p.evaluate(()=>deleted),0)

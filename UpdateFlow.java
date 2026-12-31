@@ -17,7 +17,7 @@ final class UpdateFlow {
  private ReleaseNotice pending;
  private boolean allowMetered;
  UpdateFlow(Main host){this.host=host;}
- private boolean live(int request){return request!=0&&request==activeRequest&&host.canShowUpdate();}
+ private boolean live(int request){return request!=0&&request==activeRequest&&host.isEditorAvailable();}
  void close(){
   activeRequest=0;
   stage=Stage.IDLE;
@@ -32,7 +32,7 @@ final class UpdateFlow {
   host.updateState(request,phase,details);
  }
  void check(int request){
-  if(request<=0||request<=activeRequest||!host.canShowUpdate())return;
+  if(request<=0||request<=activeRequest||!host.isEditorAvailable())return;
   pending=null;
   activeRequest=request;
   stage=Stage.CHECKING;

@@ -10,6 +10,7 @@ import java.io.*;
 public class Main extends Activity {
  WebView web;
  private final UpdateFlow updates=new UpdateFlow(this);
+ private final EditorDialogs dialogs=new EditorDialogs(this);
  private final java.util.concurrent.atomic.AtomicBoolean checkingVersion=new java.util.concurrent.atomic.AtomicBoolean();
  private volatile boolean editorGone;
  private void requestLaunchNotice(){
@@ -30,11 +31,11 @@ public class Main extends Activity {
   try{return getPackageManager().getPackageInfo(getPackageName(),0).versionCode;}
   catch(Exception e){return Integer.MAX_VALUE;}
  }
- boolean canShowUpdate(){
+ boolean isEditorAvailable(){
   return !editorGone&&!isFinishing()&&!isDestroyed();
  }
  void updateState(int request,String phase,Object... details){
-  if(!canShowUpdate())return;
+  if(!isEditorAvailable())return;
   org.json.JSONArray args=new org.json.JSONArray();
   args.put(request).put(phase);
   for(Object detail:details)args.put(detail);
@@ -73,8 +74,13 @@ public class Main extends Activity {
  protected void onDestroy(){
   if(monitor!=null)getWindow().removeOnFrameMetricsAvailableListener(monitor);
   editorGone=true;
+  dialogs.dismiss();
   updates.close();
   super.onDestroy();
+ }
+ public void onConfigurationChanged(android.content.res.Configuration config){
+  super.onConfigurationChanged(config);
+  dialogs.resize();
  }
  public void onCreate(Bundle state){
   super.onCreate(state);
@@ -103,7 +109,7 @@ public class Main extends Activity {
   s.setAllowContentAccess(true);
   web.setWebViewClient(new WebViewClient(){
    public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
-    editorGone=true;frame.removeView(view);view.destroy();callback=null;
+    editorGone=true;dialogs.dismiss();frame.removeView(view);view.destroy();callback=null;
     if(!isFinishing()&&!isDestroyed()){
      notice("화면이 종료되어 앱을 다시 엽니다. 설정에서 자동 저장 복구를 선택하세요.");
      recreate();
@@ -113,6 +119,24 @@ public class Main extends Activity {
    public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
   });
   web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onJsAlert(WebView view,String url,String message,JsResult result){
+    dialogs.show("AXIS CAD 알림",message,null,"확인",false,answer->result.confirm());
+    return true;
+   }
+   @Override public boolean onJsConfirm(WebView view,String url,String message,JsResult result){
+    dialogs.show("작업 확인",message,null,"확인",true,answer->{
+     if(answer==null)result.cancel();
+     else result.confirm();
+    });
+    return true;
+   }
+   @Override public boolean onJsPrompt(WebView view,String url,String message,String value,JsPromptResult result){
+    dialogs.show("값 입력",message,value==null?"":value,"확인",true,answer->{
+     if(answer==null)result.cancel();
+     else result.confirm(answer);
+    });
+    return true;
+   }
    public boolean onShowFileChooser(WebView view,ValueCallback<Uri[]> cb,FileChooserParams p){
     if(callback!=null)callback.onReceiveValue(null);
     callback=cb;
@@ -225,7 +249,12 @@ public class Main extends Activity {
     });
    }
   },"Device");
-  web.addJavascriptInterface(new Object(){@JavascriptInterface public void closeApp(){runOnUiThread(()->finish());}},"DeviceExit");
+  web.addJavascriptInterface(new Object(){
+   @JavascriptInterface public void confirmExit(boolean dirty){
+    runOnUiThread(()->showExitDialog(dirty));
+   }
+   @JavascriptInterface public void closeApp(){runOnUiThread(()->finish());}
+  },"DeviceExit");
   web.loadUrl("file:///android_asset/index.html");
  }
  private int pdfPage;
@@ -276,9 +305,15 @@ public class Main extends Activity {
   }
  }
  void notice(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
+ private void showExitDialog(boolean dirty){
+  String message=dirty?"편집한 도면의 사본을 저장하려면 취소를 누르세요.":"AXIS CAD를 종료할까요?";
+  dialogs.show("앱 종료",message,null,"종료",true,answer->{
+   if(answer!=null&&isEditorAvailable())
+    web.evaluateJavascript("flushDraft().then(()=>DeviceExit.closeApp())",null);
+  });
+ }
  public void onBackPressed(){
-  web.evaluateJavascript("(()=>{if(window.closeAppUpdate?.())return;"+
-   "const dialog=document.querySelector('dialog[open]');if(dialog){dialog.close();return;}"+
-   "if(confirm('저장하지 않은 작업이 사라집니다. 종료할까요?'))flushDraft().then(()=>DeviceExit.closeApp());})()",null);
+  if(dialogs.dismiss()||!isEditorAvailable())return;
+  web.evaluateJavascript("window.handleAndroidBack?.()",null);
  }
 }
