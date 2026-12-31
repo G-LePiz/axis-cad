@@ -8,6 +8,7 @@ function anchors(o){
  return [o.p]
 }
 function draw(){
+ scheduleViewSave()
  let start=performance.now();telemetry.submitted=0
  const moving=touches.size&&['pan','multi'].includes(gesture?.kind)
  const settled=!!(motionPad||c.style.transform)
@@ -25,7 +26,7 @@ function drawScene(){
  const obj=rows[sel]
  setLabel(details,['도구   '+mode,'현재층   '+layer,'도형   '+rows.length,'숨긴 층   '+hidden.size,'',...pts.map(([u,v],i)=>'점 '+(i+1)+'   '+fmt(u)+', '+fmt(v)),obj?'선택 층   '+obj.l:'',obj?.q?'길이   '+fmt(dist(obj.p,obj.q)):obj?.r?'반지름   '+fmt(obj.r):obj?.text||''].join('\n'))
 
- if(paper){freeFrame();setLabel(details,[paper.name,'배치 뷰   '+paper.views.length,'가림막   '+paper.masks.length,'삽입 문서   '+paper.inserts.length].join('\n'));indexRows();paintSheet();return}
+ if(paper){freeFrame();setLabel(details,[paper.name,'배치 뷰   '+paper.views.length,'가림막   '+paper.masks.length,'삽입 문서   '+paper.inserts.length].join('\n'));indexRows();paintSheet();paintPaperMarks();return}
  modelBase();rememberNavigationMap();modelOverlays()
 }
 function modelOverlays(){
@@ -120,12 +121,13 @@ function select(m,repaint=true){
  if(planPick)finishPlanPick(null)
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
  if(placing){placing.bitmap.close();placing=null}
- if(paper&&m!=='이동')return say('모델에서 측정과 편집을 이용하세요')
+ if(paper&&m!=='이동'&&m!=='배치 거리')return say('모델에서 편집 도구를 이용하세요')
+ paperStart=null
  while(measureFuture.length&&!measureFuture.at(-1).record)measureFuture.pop()
  active=null;batch=[];finish.hidden=!['다중 선택','폴리선','영역 선택'].includes(m)&&!multiModes.includes(m);logBtn.hidden=!kinds.includes(m);hover=null;mode=m;pts=[];sel=-1;if(repaint)draw()
- Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)))
+ Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)||(i===3&&m==='배치 거리')))
  siteBtn.classList.toggle('on',siteModes.includes(m))
- rememberTool(m)
+ if(m!=='배치 거리')rememberTool(m)
  if(siteModes.includes(m))return say(m+' · '+(m==='점검 메모'?'위치 선택':m==='손그림'||m==='형광펜'?(deskState.pen?'펜으로 그리기 · 손가락으로 이동':'드래그로 그리기 · 두 손가락으로 이동'):'두 점을 선택하세요'))
  if(studioHints[m])return say(m+' · '+studioHints[m])
  if(editHints[m])return say(m+' · '+editHints[m])
@@ -218,6 +220,7 @@ function near(p,snap){
  return snap?point:target
 }
 function tap(raw,exact=false){
+ if(paper)return mode==='배치 거리'?paperTap(raw,exact):undefined
  if(dimAdjust)return say('치수 조정 완료를 누른 후 다음 점을 선택하세요')
  if(placing)return placeTap(raw)
  let p=exact?raw:near(raw,true),a=pts[0],b=pts[1]
@@ -306,9 +309,9 @@ function showLens(){
  const p=touches.get(gesture.id)
  if(!p)return
  const raw=world(p)
- hover=near(raw,true)
+ hover=paper?raw:near(raw,true)
  if(!kinds.includes(mode))snapName=hover===raw?'':'스냅'
- const live=liveValue(hover)
+ const live=paper?'':liveValue(hover)
  showSegment(hover)
  liveMeasure.hidden=!live;liveMeasure.textContent=live
  lens(p)
@@ -557,6 +560,7 @@ async function openFile(f,recover=false){
  if(!window.axisOpen3D)return say('3D 뷰어를 시작하지 못했습니다')
  return window.axisOpen3D(f)
  }
+ saveSpaceView()
  await flushDraft()
  const previous={telemetry,logKey,recent}
  beginOpen()
@@ -608,7 +612,8 @@ async function openFile(f,recover=false){
  await loadRows(d.rows,f.name,[1,10,1000,25.4,304.8].includes(d.unit)?d.unit:0,key,state?.book,d.document,state,ext==='dwg')
  if(cacheFills)storeDrawing(baseKey,d.document,telemetry,cacheFills)
  if(recover)resumeView(state?.view)
- const status=d.document.warning?'경고 '+d.document.warning+' · 진단 확인':hatchMode===3?'해치를 뒤로 적용':'모델'
+ else if(ext==='dwg')await openSavedSpace()
+ const status=d.document.warning?'경고 '+d.document.warning+' · 진단 확인':hatchMode===3?'해치를 뒤로 적용':paper?.name||'모델'
  say((records.length?'기록 '+records.length+'개 복원 · ':'')+status+' · 변환 제외 '+d.skip+'건'+(d.omittedEdges?' · 모서리 누락 '+d.omittedEdges+'개':''))
  }
  await loadStage(100,'열기 완료')
@@ -651,8 +656,8 @@ function enterPoint(){
 }
 precision.onclick=enterPoint
 layerSide.onclick=layers
-measureUndo.onclick=()=>stepMeasure(false)
-measureRedo.onclick=()=>stepMeasure(true)
+measureUndo.onclick=()=>paper?stepPaper(false):stepMeasure(false)
+measureRedo.onclick=()=>paper?stepPaper(true):stepMeasure(true)
 redoSide.onclick=()=>kinds.includes(mode)?stepMeasure(true):back(true)
 
 function saveBytes(ext,bytes){

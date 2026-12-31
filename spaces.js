@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.42.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.45.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))
@@ -111,8 +111,11 @@ function changeSpace(s){
  if(paper)paper.index=null
  paper=s;for(let el of document.querySelectorAll('#bar button:nth-child(n+2):nth-child(-n+5):not(:nth-child(4)),#undo,aside>button'))el.disabled=!!s;document.body.classList.toggle('paper',!!paper)
  spaceBtn.textContent=s?s.name:'모델'
+ updateTabs()
+ paperFuture=[];paperStart=null
+ readPaperMarks()
  select('이동',false)
- if(paper){fit();say('배치 열람 · 측정을 누르면 모델로 이동합니다')}
+ if(paper){fit();say('배치 · 측정에서 뷰 안의 거리를 잴 수 있습니다')}
  else{
  autoFit=modelView.autoFit;overview=modelView.overview
  if(autoFit)fit(overview)
@@ -121,18 +124,24 @@ function changeSpace(s){
 }
 async function selectSheet(i){
  const waiting=!!Object.getOwnPropertyDescriptor(project.sheets,i)?.get
+ const ownBusy=waiting&&!busy.open
  try{
- if(waiting){busy.showModal();await loadStage(20,'배치 준비')}
+ if(ownBusy){busy.showModal();await loadStage(20,'배치 준비')}
  const target=project.sheets[i]||null
- if(waiting)await loadStage(80,'배치 화면 생성')
+ if(ownBusy)await loadStage(80,'배치 화면 생성')
  changeSpace(target)
  }catch(e){logIssue('배치',e);say('배치 열기 실패 · '+e.message)}
- finally{if(waiting)busy.close()}
+ finally{if(ownBusy)busy.close()}
 }
 function spaceMenu(){
  if(!project)return say('DWG 또는 DXF에서 공간을 선택할 수 있습니다')
  let items=['모델',...(project.sheetNames||project.sheets.map(s=>s.name))]
- menu('공간 선택',items,t=>selectSheet(items.indexOf(t)-1),'배치는 열람 전용입니다. 배치 선택 후 이 메뉴에서 뷰를 확대할 수 있습니다.')
+ menu('공간 선택',items,t=>selectSheet(items.indexOf(t)-1),'배치에서 직접 거리를 잴 수 있습니다. 뷰 번호를 누르면 해당 영역으로 확대합니다.')
+ if(items.length>1){
+ const preview=document.createElement('button')
+ preview.textContent='배치 미리보기';preview.onclick=()=>previewSheets(0)
+ document.getElementById('items').append(preview)
+ }
  if(paper)for(let v of paper.views){
  let b=document.createElement('button')
  b.textContent='뷰 '+v.viewportId+viewportScales(v)
@@ -140,12 +149,13 @@ function spaceMenu(){
  panel.close();autoFit=false
  const {x:a,y:d}=v.viewportCenter
  frameBox([a-v.width/2,d-v.height/2,a+v.width/2,d+v.height/2]);draw()
- say(paper.name+' · 뷰 '+v.viewportId+' · 열람 전용')
+ say(paper.name+' · 뷰 '+v.viewportId+' · 1 : '+fmt(v.viewHeight/v.height))
  };document.getElementById('items').append(b)
  }
 
 }
 function attach(doc){
+ clearTimeout(viewSaveTimer);viewKey="";paperStart=null;paperMarks=[];paperFuture=[]
  dropNavigationMap();freeFrame();detachReference()
  dropSheet()
  // Missing annotative hatch contexts may otherwise cover entire rooms.
@@ -155,6 +165,7 @@ function attach(doc){
  project=doc||null;paper=null;modelView=null;currentScene=project?.model||null
  document.body.classList.remove('paper')
  spaceBtn.textContent='모델';spaceBtn.hidden=reportBtn.hidden=!doc
+ updateTabs()
 }
 spaceBtn.onclick=spaceMenu;reportBtn.onclick=()=>{try{showReport()}catch(e){logIssue("진단",e);say("배치 진단 실패 · "+e.message)}}
 busy.oncancel=e=>e.preventDefault()
@@ -199,13 +210,14 @@ function paintLayout(){
  indexRows()
  let old=snapshotIndex(),ox=x,oy=y,ok=k
  g.clearRect(0,0,W,H)
- for(let vp of paper.views){
+ for(let vp of paper.views.slice().sort((a,b)=>a.z-b.z)){
+ if(!visibleViewport(vp))continue
  let [cx,cy]=screen(pt(vp.viewportCenter)),w=vp.width*k,h=vp.height*k
  if(!(w>0&&h>0)||cx+w/2<0||cy+h/2<0||cx-w/2>W||cy-h/2>H)continue
  g.save()
  try{
  g.beginPath();g.rect(cx-w/2,cy-h/2,w,h);g.clip()
- drawingViewport=vp;frozen=new Set(vp.frozenLayerIds||[]);maskedBlocks=frozen.size?viewportBlocks(currentScene):null
+ drawingViewport=vp;frozen=viewportFrozen(vp);maskedBlocks=frozen.size?viewportBlocks(currentScene):null
  k=h/vp.viewHeight
  const box=viewportModel(vp)
  x=cx-box.cx*k;y=cy+box.cy*k
@@ -246,7 +258,7 @@ function hatchWindow(f,ratio,box,view,k,faithful){
  const ox=f.origin[0]-box[0],oy=f.origin[1]-box[1]
  const base=c*oy-s*ox,spacing=Math.abs(f.spacing)*ratio
  if(!(spacing>0&&Number.isFinite(spacing)))return null
- const step=Math.max(1,Math.ceil(Math.max((faithful?1.2:4)/k,dy/480)/spacing))
+ const step=Math.max(1,Math.ceil(Math.max((faithful?(drawingViewport?.85:1.2):4)/k,dy/480)/spacing))
  const gap=spacing*step,first=Math.ceil((v-dy-base)/gap)
  const count=Math.min(964,Math.floor((v+dy-base)/gap)-first+1)
  if(!Number.isSafeInteger(first)||!Number.isFinite(count))return null
@@ -298,5 +310,165 @@ function extras(l,d,r,t,object){
  }}
  g.restore()
  }
+ g.restore()
+}
+
+// UI state is keyed by the complete drawing digest, independent of the editing history.
+let viewKey='',viewSaveTimer,paperStart=null,paperMarks=[],paperFuture=[]
+function updateTabs(){
+ const names=project?.sheetNames||[]
+ spaceTabs.hidden=!names.length
+ spaceTabs.replaceChildren()
+ if(!names.length)return
+ ;['모델',...names].forEach((name,i)=>{
+  const b=document.createElement('button')
+  b.textContent=name
+  b.setAttribute('aria-pressed',String(i===0?!paper:paper?.name===name))
+  b.onclick=()=>selectSheet(i-1)
+  spaceTabs.append(b)
+ })
+ spaceBtn.setAttribute("aria-label","공간 선택 및 배치 미리보기")
+ const selected=spaceTabs.querySelector('[aria-pressed=true]')
+ if(selected)spaceTabs.scrollLeft=selected.offsetLeft-spaceTabs.offsetLeft-(spaceTabs.clientWidth-selected.offsetWidth)/2
+}
+function saveSpaceView(){
+ if(!viewKey||!W||!H)return
+ try{localStorage.setItem(viewKey,JSON.stringify({sheet:paper?.name||null,center:world([W/2,H/2]),scale:k,autoFit,overview}))}catch{}
+}
+function scheduleViewSave(){
+ if(!viewKey||touches.size)return
+ clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(saveSpaceView,350)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSpaceView()})
+window.addEventListener('pagehide',saveSpaceView)
+async function openSavedSpace(){
+ let saved
+ viewKey=bookKey?'axis.view45.'+bookKey:''
+ try{if(viewKey)saved=JSON.parse(localStorage.getItem(viewKey))}catch{}
+ const name=saved?saved.sheet:project.startSheet
+ const index=project.sheetNames.indexOf(name)
+ if(index>=0){
+  await loadStage(94,'배치 준비 · '+name)
+  await selectSheet(index)
+ }
+ if(saved&&(paper?.name||null)===name){
+  if(!saved.autoFit)resumeView(saved)
+  else if(!paper&&!saved.overview)fit()
+ }
+ scheduleViewSave()
+}
+function previewSheets(i){
+ const names=project.sheetNames
+ menu('배치 미리보기 · '+(i+1)+' / '+names.length,[...(i?['이전']:[]),'이 배치 열기',...(i+1<names.length?['다음']:[])],
+  t=>t==='이 배치 열기'?selectSheet(i):previewSheets(i+(t==='이전'?-1:1)),names[i])
+ const image=document.createElement('canvas')
+ image.width=560;image.height=360;image.className='layoutPreview'
+ items.prepend(image)
+ // Use the same clipped viewport renderer without changing the live camera.
+ const old=[g,W,H,x,y,k,paper,sel],index=snapshotIndex()
+ try{
+  paper=project.sheets[i];sel=-1
+  W=image.width;H=image.height;g=image.getContext('2d')
+  frameBox(paperIndex().extent,.94);paintLayout()
+ }catch(e){image.remove();help.textContent='미리보기 실패 · '+e.message}
+ finally{
+  if(paper&&paper!==old[6])paper.index=null
+  ;[g,W,H,x,y,k,paper,sel]=old;applyIndex(index)
+ }
+}
+function viewportFrozen(v){
+ const ids=new Set()
+ for(const handle of v.frozenLayerIds||[]){
+  ids.add(handle)
+  if(typeof handle==='string'){ids.add(handle.toUpperCase());ids.add(handle.toLowerCase())}
+ }
+ return ids
+}
+function visibleViewport(v){
+ return !v.invisible&&v.status!==-1&&v.width>0&&v.height>0&&v.viewHeight>0&&
+  [v.width,v.height,v.viewHeight,v.viewportCenter?.x,v.viewportCenter?.y].every(Number.isFinite)
+}
+function pointInView(v,p){
+ return visibleViewport(v)&&Math.abs(p[0]-v.viewportCenter.x)<=v.width/2&&Math.abs(p[1]-v.viewportCenter.y)<=v.height/2
+}
+function sheetToModel(v,p){
+ const {cx,cy,twist}=viewportModel(v)
+ return add([cx,cy],rot(mul(sub(p,pt(v.viewportCenter)),v.viewHeight/v.height),-twist))
+}
+function modelToSheet(v,p){
+ const {cx,cy,twist}=viewportModel(v)
+ return add(pt(v.viewportCenter),rot(mul(sub(p,[cx,cy]),v.height/v.viewHeight),twist))
+}
+function paperTap(raw,exact){
+ const hits=paper.views.filter(v=>pointInView(v,raw))
+ if(hits.length!==1)return say(hits.length?'뷰가 겹치는 곳은 측정할 수 없어요':'도면 뷰 안에서 점을 선택하세요')
+ const v=hits[0],dir=v.viewDirection
+ if(v.clippingBoundaryId&&v.clippingBoundaryId!=='0'||v.statusBitFlags&1||dir&&(Math.abs(dir.x)>1e-8||Math.abs(dir.y)>1e-8||dir.z<=0))
+  return say('원근·경사·비정형 뷰는 모델에서 측정하세요')
+ if(paperStart&&paperStart.v!==v)return say('첫 점과 같은 뷰에서 선택하세요 · 되돌리기로 시작점 취소')
+ let point=sheetToModel(v,raw)
+ if(!point.every(Number.isFinite))return say('뷰 좌표를 확인할 수 없습니다')
+ let snapped=false
+ if(!exact){
+  let radius=10*v.viewHeight/(k*v.height)
+  const frozenIds=viewportFrozen(v),origin=point
+  nearby(origin,radius,o=>{
+   if(o.text||o.invisible||hidden.has(o.l)||frozenIds.has(currentScene.styles[o.s]?.handle))return
+   for(let n=o.block;n!=null&&n>=0&&currentScene.instances[n];n=currentScene.instances[n].parent)
+    if(frozenIds.has(currentScene.instances[n].layerHandle))return
+   for(const q of [o.p,o.q]){
+    if(!q)continue
+    const delta=dist(q,origin)
+    if(delta<radius&&pointInView(v,modelToSheet(v,q))){radius=delta;point=q;snapped=true}
+   }
+  })
+ }
+ if(!paperStart){
+  paperStart={v,point};paperFuture=[];draw()
+  return say('뷰 '+v.viewportId+' · 1 : '+fmt(v.viewHeight/v.height)+(snapped?' · 스냅':'')+' · 끝점 선택')
+ }
+ const length=dist(paperStart.point,point)
+ if(!(length>0&&Number.isFinite(length)))return say('서로 다른 두 점을 선택하세요')
+ paperMarks.push({id:v.viewportId,a:paperStart.point,b:point})
+ paperStart=null;paperFuture=[]
+ draw();measureNotice(len(length));say('뷰 '+v.viewportId+' · 거리 '+len(length)+(snapped?' · 스냅':''))
+ storePaperMarks()
+}
+function paperMarkKey(){return viewKey&&paper?viewKey+'.marks.'+paper.name:''}
+function readPaperMarks(){
+ paperMarks=[]
+ if(!paperMarkKey())return
+ try{
+  const data=JSON.parse(localStorage.getItem(paperMarkKey()))
+  if(Array.isArray(data))paperMarks=data.filter(o=>[o?.a,o?.b].every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))
+ }catch{}
+}
+function storePaperMarks(){
+ if(!paperMarkKey())return
+ try{localStorage.setItem(paperMarkKey(),JSON.stringify(paperMarks))}catch{say('배치 측정 저장 공간이 부족합니다')}
+}
+function stepPaper(redo){
+ if(redo&&paperFuture.length){
+  const item=paperFuture.pop()
+  if(item.v)paperStart=item
+  else paperMarks.push(item)
+ }else if(!redo&&paperStart){paperFuture.push(paperStart);paperStart=null}
+ else if(!redo&&paperMarks.length)paperFuture.push(paperMarks.pop())
+ draw();storePaperMarks();say('배치 측정 '+paperMarks.length+'개')
+}
+function paintPaperMarks(){
+ measureSteps.hidden=mode!=='배치 거리'
+ measureUndo.disabled=!paperStart&&!paperMarks.length;measureRedo.disabled=!paperFuture.length
+ g.save()
+ g.lineWidth=1.6;g.strokeStyle=dimensionStyle.color;g.fillStyle='#54f6db'
+ for(const mark of paperMarks){
+  const v=paper.views.find(v=>v.viewportId===mark.id)
+  if(!v||!visibleViewport(v))continue
+  const a=modelToSheet(v,mark.a),b=modelToSheet(v,mark.b)
+  g.beginPath();g.moveTo(...screen(a));g.lineTo(...screen(b));g.stroke()
+  for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
+  g.save();badge(len(dist(mark.a,mark.b)),mul(add(a,b),.5));g.restore()
+ }
+ if(paperStart){g.beginPath();g.arc(...screen(modelToSheet(paperStart.v,paperStart.point)),5,0,2*Math.PI);g.fill()}
  g.restore()
 }

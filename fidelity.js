@@ -179,7 +179,9 @@ function labelReach(o){
 }
 function drawLabel(o,i,l,d,r,t){
  const h=o.h*k
- if(h<(faithful?.85:3))return
+ // Keep small title-block lettering in paper space, even at whole-sheet scale.
+ const titleText=paper&&currentScene===paper
+ if(h<(faithful?(titleText?.55:.85):3))return
  const reach=labelReach(o)
  if(o.p[0]+reach<l||o.p[0]-reach>r||o.p[1]+reach<d||o.p[1]-reach>t)return
  const face=fontsLocal.get(fontKey(o.face))||fontsLocal.get(fontKey(o.styleName)),big=fontsLocal.get(fontKey(o.big))
@@ -197,7 +199,7 @@ function drawLabel(o,i,l,d,r,t){
  if(path){
  const w=faithful&&o.fitWidth?o.fitWidth*k:path.width*px*(o.widthScale||1)/100
  g.translate(-w*offset,0);g.scale(w/path.width,-px/100)
- g.lineWidth=Math.max(.7,Math.min(1.5,px*.06))*100/px;g.stroke(path.path)
+ g.lineWidth=Math.max(titleText?.55:.7,Math.min(1.5,px*.06))*100/px;g.stroke(path.path)
  if(path.missing?.length){
  g.scale(1,-1);g.font='130px '+(family?family+',':'')+'AxisPretendard,'+cadFont
  for(const [ch,x] of path.missing)g.fillText(ch,x,0,100)

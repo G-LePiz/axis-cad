@@ -343,3 +343,20 @@ body.quietPan :is(header,nav,#strip,#actions,#measureSteps,footer){opacity:0;poi
  body:not(.still) #busy progress::-webkit-progress-value{transition:width 130ms ease-out}
  body:not(.still) .hasThumb img{animation:axisEnter 165ms var(--ease)}
 }
+body:not(.day) #stage.dwgModel,.layoutPreview{background:#212830}
+#spaceTabs:not([hidden]){display:flex;gap:4px;min-width:0;max-width:42%;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+#strip #spaceTabs button{flex:none;padding-inline:12px;border-radius:9px}
+#strip #spaceTabs [aria-pressed=true]{color:#6bf7e3;background:#133e45;border-color:#268b88}
+#strip:has(#spaceTabs:not([hidden])) #spaceBtn{font-size:0;width:42px;flex:none}
+#strip:has(#spaceTabs:not([hidden])) #spaceBtn:after{content:'•••';font-size:14px}
+#strip #info{min-width:0}
+#items .layoutPreview{grid-column:1/-1;width:100%;height:auto;max-height:44dvh;object-fit:contain;border-radius:12px}
+@media(max-width:650px){
+ #strip:has(#spaceTabs:not([hidden])){flex-wrap:wrap;padding-bottom:4px}
+ #spaceTabs:not([hidden]){order:5;max-width:100%;width:100%;padding-left:6px}
+ #strip #spaceTabs button{height:34px}
+}
+#strip #spaceTabs{position:relative}
+#strip #spaceTabs button{max-width:142px}
+.paper #pinTools{display:none}
+.paper #bar button:nth-child(4).on{color:white}

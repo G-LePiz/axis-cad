@@ -1,7 +1,7 @@
 // Local acceleration only. Never store project edits, measurements or source files.
 // Version the database entries whenever geometry, pens or reader semantics change.
 const openCache=(()=>{
- const schema='0320/',MiB=1048576
+ const schema='0450/',MiB=1048576
  let db,epoch=0,enabled=true
  try{enabled=localStorage.getItem('axis.cache')!=='off'}catch{}
  function connect(){

@@ -118,10 +118,14 @@ async function loadDrawing(data,ext,scan,key,saved){
  for(const [o,id] of unresolved.fills)o.context=metadata.hatches.get(id)
  }
  const {sheets,sheetNames}=deferredLayouts(db)
+ // The current paper-space block has the unsuffixed name, regardless of tab order.
+ const currentBlock=db.tables.BLOCK_RECORD.entries.find(b=>/^\*paper_space$/i.test(b.name))
+ const currentName=db.objects?.LAYOUT?.find(o=>o.handle===currentBlock?.layout)?.layoutName
+ const startSheet=Number(db.header?.TILEMODE)===0?(db.header?.CTAB||currentName||sheetNames[0]):null
  const fonts=[...new Set((db.tables.STYLE?.entries||[]).flatMap(s=>[s.font,s.bigFont]).filter(Boolean))]
  // Retain the block graph, not the duplicated OLE byte strings and unused tables.
  const definitions=db.tables.BLOCK_RECORD.entries.map(b=>({handle:b.handle,name:b.name,basePoint:b.basePoint,refs:b.entities.filter(o=>o.type==='INSERT'||o.type==='DIMENSION').map(o=>[o.handle,o.name])}))
- return {...model,document:{metadata,contextVerified,contextCount:Math.max(pending,expected.length),model,sheets,sheetNames,definitions,fonts,warning,unknown,xrefs:db.tables.BLOCK_RECORD.entries.filter(b=>b.xrefPath).map(b=>b.name)}}
+ return {...model,document:{metadata,contextVerified,contextCount:Math.max(pending,expected.length),model,sheets,sheetNames,startSheet,definitions,fonts,warning,unknown,xrefs:db.tables.BLOCK_RECORD.entries.filter(b=>b.xrefPath).map(b=>b.name)}}
 
 }
 // Keep only the blocks reachable from layouts until their first use.
@@ -380,7 +384,9 @@ function* convertSpace(db,sheet,unresolved,interactive){
  }
  break}
  case 'VIEWPORT':
- if(e.viewportId>1&&e.viewHeight>0&&e.status!==-1)scene.views.push(e)
+ if(e.viewportId>1&&e.viewHeight>0&&e.width>0&&e.height>0&&e.status!==-1&&!(e.statusBitFlags&131072)){
+ record.item={...e,l,s:style};scene.views.push(record.item)
+ }
  extra=true;break
  case 'REGION':case '3DSOLID':{
  let mesh=depth&&templates.get(e)

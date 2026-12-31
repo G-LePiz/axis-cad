@@ -6,7 +6,7 @@ function dropSheet(){
 }
 function paintSheet(){
  const sx=c.width/W,sy=c.height/H
- const key=[W,H,c.width,c.height,k,maskOn,useColors,showFills,hatchMode,cacheLayers].join('/')
+ const key=[W,H,c.width,c.height,k,maskOn,useColors,showFills,hatchMode,faithful,penFactor,cacheLayers].join('/')
  const hit=sheetCache
  if(hit&&hit.paper===paper&&hit.rows===rows&&hit.key===key){
  const dx=(x-hit.x)*sx,dy=(y-hit.y)*sy
@@ -61,7 +61,10 @@ function measureFromSheet(){
  if(!paper)return measureMenu()
  const views=paper.views.filter(v=>v.width>0&&v.height>0&&v.viewHeight>0)
  const labels=views.map(v=>'뷰 '+v.viewportId+' 측정')
- menu('모델에서 측정',['모델 전체',...labels],t=>{
+ menu('측정 위치',['배치에서 거리 측정','모델 전체',...labels],t=>{
+ if(t==='배치에서 거리 측정'){
+ select('배치 거리');return say('같은 뷰 안에서 두 점을 선택하세요 · 모델 길이 기준')
+ }
  const v=views[labels.indexOf(t)]
  if(v){
  const {cx,cy,width,height}=viewportModel(v)
@@ -70,7 +73,7 @@ function measureFromSheet(){
  }else modelView={autoFit:true,overview:false}
  changeSpace(null)
  measureMenu()
- },'배치의 종이 크기가 아닌 모델 좌표로 측정합니다. 뷰를 선택하면 해당 영역으로 이동합니다.')
+ },'배치 거리는 같은 뷰의 두 점을 모델 좌표로 환산합니다. 다른 측정 도구는 모델에서 이용하세요.')
 }
 sheetMeasure.onclick=measureFromSheet
 sheetPick.onclick=spaceMenu

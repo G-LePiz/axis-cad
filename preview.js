@@ -66,7 +66,7 @@ function renderMedia(l,d,r,t,object){
  let scene=currentScene
  if(!scene)return
  if(maskOn&&scene.masks.length){
- g.save();g.fillStyle=stage.classList.contains('dwgModel')&&!paper&&!document.body.classList.contains('day')?'#212830':'#0b1220'
+ g.save();g.fillStyle=stage.classList.contains('dwgModel')&&!document.body.classList.contains('day')?'#212830':'#0b1220'
  for(let o of [object]){
  if(!layerVisible(o)||!intersects(o.box,l,d,r,t))continue
  g.beginPath()
