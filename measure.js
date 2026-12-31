@@ -1,6 +1,6 @@
 const kinds=['거리','연속 길이','일괄 선','면적','벽체','좌표','호 길이','객체','각도','수평','수직','폐합 면적','직사각형 면적','자동 면적']
 const snapKinds=['끝점','중점','중심','사분점','교차점','수직점','최근접','가상 교차','접점']
-let enabled=new Set(snapKinds.slice(0,5)),snapName='',digits=3,records=[],active=null,batch=[],bookKey='',ratio=1,sourceUnit=0,storeError=false
+let enabled=new Set(['끝점','교차점','수직점']),snapName='',digits=3,records=[],active=null,batch=[],bookKey='',ratio=1,sourceUnit=0,storeError=false
 const multiModes=['연속 길이','일괄 선','면적','벽체']
 const hints={'직사각형 면적':'대각선 두 모서리를 선택하세요','자동 면적':'닫힌 직선 영역 안을 누르세요','거리':'두 점을 선택하세요','연속 길이':'점을 이어 찍고 완료','일괄 선':'선을 눌러 추가하거나 제외한 뒤 완료','면적':'꼭짓점을 찍고 완료 또는 첫 점 선택','벽체':'벽을 따라 찍고 완료 후 높이 입력','좌표':'위치를 선택하세요','호 길이':'시작점 → 호 위의 점 → 끝점','객체':'선·원·가져온 호 또는 폴리선을 선택하세요','각도':'꼭짓점 → 첫 방향 → 둘째 방향','수평':'두 점의 X 차이','수직':'두 점의 Y 차이','폐합 면적':'원 또는 닫힌 폴리선의 테두리를 누르세요'}
 let showDecimals=false
@@ -38,7 +38,7 @@ function keep(){
 }
 function resetBook(unit,key='',saved=null){
  measuredNow.length=measureFuture.length=0
- lensSize=108;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(snapKinds.slice(0,5));storeError=false
+ lensSize=108;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(['끝점','교차점','수직점']);storeError=false
  let d=saved
  try{if(key){let v=window.Device?Device.getBook(key):localStorage.getItem(key);if(v)d=JSON.parse(v)}}catch{storeError=true}
  if(d&&Array.isArray(d.records)){
@@ -58,18 +58,46 @@ async function fileKey(data){
  let hash=await crypto.subtle.digest('SHA-256',data)
  return 'cad'+Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
 }
-function snapPoint(p,origin){
- let best=16/k,out=p,circles=[],lines=[],closest=null,closeD=best
+function snapPoint(p,origin,view=null){
+ const scale=view?k*view.height/view.viewHeight:k,radius=magnet.radius/scale
+ const frozen=view&&viewportFrozen(view)
+ const reach=radius*(enabled.has('가상 교차')?3:1)
+ let layerBias=0
+ let best=Infinity,out=p,circles=[],lines=[],closest=null,closeD=radius
  snapName=''
+ if(!radius)return p
  function offer(q,name){
  if(!enabled.has(name))return
  let d=dist(p,q)
- if(snapCollect&&d<16/k&&!snapCollect.some(o=>dist(o.q,q)*k<.25)&&snapCollect.length<64)snapCollect.push({q,name,d})
- if(d<best){best=d;out=q;snapName=name}
+ if(!(d<=radius))return
+ if(view){
+  const sheet=modelToSheet(view,q)
+  if(!pointInView(view,sheet)||paper.views.some(v=>v!==view&&pointInView(v,sheet)))return
+ }
+ const score=d*scale+layerBias+({끝점:0,교차점:3,수직점:6,중점:8,중심:9,최근접:15}[name]??10)
+ if(snapCollect){
+  const prev=snapCollect.find(o=>Math.abs(o.q[0]-q[0])*scale<.25&&dist(o.q,q)*scale<.25)
+  if(prev){if(score<prev.score)Object.assign(prev,{q,name,d,score})}
+  else if(snapCollect.length<64)snapCollect.push({q,name,d,score})
+  else if(score<snapCollect.at(-1).score){
+   snapCollect[snapCollect.length-1]={q,name,d,score}
+   snapCollect.sort((a,b)=>a.score-b.score)
+  }
+ }
+ if(score<best){best=score;out=q;snapName=name}
  }
  const base=origin|| (correction?correction.r.points[correction.i?correction.i-1:1]:pts.at(-1)),seen=new Set()
- nearby(p,best*3,(o,i)=>{
- if(o.text)return
+ nearby(p,reach,(o,i)=>{
+ if(o.text||o.invisible||hidden.has(o.l))return
+ // Tiles can contain long, distant segments. Cull before testing block ancestry.
+ if(o.q&&!o[arcPart]&&(p[0]<Math.min(o.p[0],o.q[0])-reach||p[0]>Math.max(o.p[0],o.q[0])+reach||
+   p[1]<Math.min(o.p[1],o.q[1])-reach||p[1]>Math.max(o.p[1],o.q[1])+reach))return
+ layerBias=/벽체|wall/i.test(o.l)?-1:/가구|치수|해치|furn|dim|hatch/i.test(o.l)?3:0
+ if(view){
+  if(frozen.has(currentScene.styles[o.s]?.handle))return
+  for(let n=o.block;n!=null&&n>=0&&currentScene.instances[n];n=currentScene.instances[n].parent)
+   if(frozen.has(currentScene.instances[n].layerHandle))return
+ }
  const part=o[arcPart]
  if(part&&seen.has(part))return
  const curve=part&&wholeArc(rows,i)
@@ -84,18 +112,18 @@ function snapPoint(p,origin){
  if(!size)return
  let proj=a=>((a[0]-o.p[0])*v[0]+(a[1]-o.p[1])*v[1])/size
  let q=add(o.p,mul(v,Math.max(0,Math.min(1,proj(p))))),d=dist(q,p)
- if(d>48/k)return
- if(d<16/k){
+ if(d>3*radius)return
+ if(d<radius){
  offer(o.p,'끝점');offer(o.q,'끝점');offer(mul(add(o.p,o.q),.5),'중점')
  if(base&&enabled.has('수직점')){let t=proj(base);if(t>=0&&t<=1)offer(add(o.p,mul(v,t)),'수직점')}
  if(d<closeD){closest=q;closeD=d}
  }
- if((enabled.has('교차점')&&d<16/k)||enabled.has('가상 교차'))lines.push({a:o.p,v,d})
+ if((enabled.has('교차점')&&d<radius)||enabled.has('가상 교차'))lines.push({a:o.p,v,d})
  }else if(o.r){
  offer(o.p,'중심')
  for(let q of anchors(o).slice(1))if(withinArc(curve,q))offer(q,'사분점')
  let q=add(o.p,polar(o.r,angle(sub(p,o.p)))),d=dist(q,p)
- if(enabled.has('교차점')&&d<=16/k)circles.push({p:o.p,r:o.r,d,curve})
+ if(enabled.has('교차점')&&d<=radius)circles.push({p:o.p,r:o.r,d,curve})
  if(base&&enabled.has('접점')){
  const distance=dist(base,o.p)
  if(distance>o.r){
@@ -113,7 +141,8 @@ function snapPoint(p,origin){
  if(d<closeD&&withinArc(curve,q)){closest=q;closeD=d}
  }
  })
- if(enabled.has('중심'))for(let center of arcCenters)if(!hidden.has(center.l))offer(center.p,'중심')
+ layerBias=0
+ if(!view&&enabled.has('중심'))for(let center of arcCenters)if(!hidden.has(center.l))offer(center.p,'중심')
  if(lines.length>32)lines=lines.sort((a,b)=>a.d-b.d).slice(0,32)
  for(let i=0;i<lines.length;i++)for(let j=0;j<i;j++){
  let {a,v}=lines[i],{a:b,v:w}=lines[j],den=cross(v,w)
@@ -279,9 +308,9 @@ function finishMeasure(){
  }
  record(r)
 }
-function measureTap(raw,p,exact){
+function measureTap(raw,p,exact,choices){
  active=null;dimAdjust=false
- snapChoices=linearModes.includes(mode)&&!exact?collectSnaps(raw):[]
+ snapChoices=linearModes.includes(mode)&&!exact?(choices||collectSnaps(raw)):[]
  if(mode==='자동 면적')return findRoom(raw)
  if(mode==='직사각형 면적'&&pts.length){
  const a=pts[0]
@@ -356,7 +385,17 @@ function scaleMenu(){
 }
 function snapMenu(){
  let names=snapKinds.map(s=>(enabled.has(s)?'✓ ':'○ ')+s)
- menu('스냅 설정',names,t=>{let n=snapKinds[names.indexOf(t)];if(enabled.has(n))enabled.delete(n);else enabled.add(n);keep();snapMenu()},'접점은 첫 점에서 원·호로 그은 접선이 닿는 위치입니다. 원형을 유지한 호는 실제 곡선에 맞춥니다. 가상 교차는 주변 선분의 연장선을 사용합니다.')
+ const opts=['자석 강도 · '+(magnet.radius?magnet.radius+' dp':'OFF'),'직교 보정 · '+magnet.axis,'밀집 후보 선택 · '+(magnet.ask?'ON':'OFF'),'건축 기본값',...names]
+ menu('스냅 설정',opts,t=>{
+ const i=opts.indexOf(t)
+ if(i===0)return menu('자석 강도',['OFF','약하게 12','보통 24','강하게 36','매우 강하게 48'],v=>setMagnet({radius:Number(v.split(' ').at(-1))||0}))
+ if(i===1)return menu('거리 직교 보정',['자유','자동','수평','수직'],axis=>setMagnet({axis}),'자동은 수평·수직에서 5° 이내일 때만 모델 축으로 투영합니다.')
+ if(i===2)return setMagnet({ask:!magnet.ask})
+ if(i===3){enabled=new Set(['끝점','교차점','수직점']);keep();return setMagnet({radius:24,axis:'자유',ask:false})}
+ const n=snapKinds[i-4]
+ if(enabled.has(n))enabled.delete(n);else enabled.add(n)
+ keep();snapMenu()
+ },'끝점과 교차점을 우선합니다. 밀집 후보 선택을 켜면 가까운 점을 목록에서 고를 수 있습니다.')
 }
 function listResults(){
  menu('측정 기록 · '+records.length,['통계','CSV 저장'],t=>t==='통계'?stats():exportLog(),!records.length?'아직 측정한 값이 없습니다.':bookKey&&!storeError?'같은 파일을 열면 기록이 복원됩니다.':'기록 보관은 JSON 사본 저장을 이용하세요.')
@@ -640,4 +679,78 @@ function roomWorkbook(data){
  const cell=v=>typeof v==='number'?'<c><v>'+Number(v.toFixed(6))+'</v></c>':'<c t="inlineStr"><is><t>'+v.replace(/[\x00-\x1f]/g,' ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+'</t></is></c>'
  put('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ss+'"><cols><col min="1" max="7" width="22" customWidth="1"/></cols><sheetData>'+data.map(row=>'<row>'+row.map(cell).join('')+'</row>').join('')+'</sheetData></worksheet>')
  return fflate.zipSync(files)
+}
+
+const magnet={radius:24,axis:'자유',ask:false}
+try{
+ const m=JSON.parse(localStorage.getItem('axisMagnet'))
+ if(m&&[0,12,24,36,48].includes(m.radius)&&['자유','자동','수평','수직'].includes(m.axis))
+  Object.assign(magnet,{radius:m.radius,axis:m.axis,ask:m.ask===true})
+}catch{}
+function setMagnet(change){
+ Object.assign(magnet,change)
+ try{localStorage.setItem('axisMagnet',JSON.stringify(magnet))}catch{}
+ snapMenu()
+}
+function projectMagnet(q,base){
+ if(!base||correction||!['거리','배치 거리','수평','수직'].includes(mode))return q
+ const axis=['수평','수직'].includes(mode)?mode:magnet.axis
+ const [dx,dy]=sub(q,base).map(Math.abs)
+ if(axis==='수평'||axis==='자동'&&dy<=dx*Math.tan(Math.PI/36))return [q[0],base[1]]
+ if(axis==='수직'||axis==='자동'&&dx<=dy*Math.tan(Math.PI/36))return [base[0],q[1]]
+ return q
+}
+// Model coordinates throughout, including the sticky target. Only convert at the canvas boundary.
+function magneticHit(raw,hold=null){
+ let v=null
+ if(paper){
+  const hits=paper.views.filter(w=>pointInView(w,raw))
+  if(hits.length!==1||!flatView(hits[0])||paperStart&&paperStart.v!==hits[0])return null
+  v=hits[0]
+ }
+ const p=v?sheetToModel(v,raw):raw,scale=v?k*v.height/v.viewHeight:k
+ const base=v?paperStart?.point:pts.at(-1)
+ const options=[]
+ snapCollect=options
+ let q
+ try{q=snapPoint(p,base,v)}finally{snapCollect=null}
+ let name=snapName
+ const lock=hold?.lock
+ if(magnet.radius&&lock&&lock.v===v&&dist(lock.q,p)*scale<=magnet.radius+6&&
+    (!name||dist(lock.q,p)*scale<=dist(q,p)*scale+6)){q=lock.q;name=lock.name}
+ if(hold){
+  if(name&&(!lock||dist(lock.q,q)*scale>.5)&&(!hold.feedback||performance.now()-hold.feedback>100)){
+   pulse();hold.feedback=performance.now()
+  }
+  hold.lock=name?{q,name,v}:null
+ }
+ function result(point,label){
+  const target=projectMagnet(point,base)
+  const sheet=v?modelToSheet(v,target):target
+  if(v&&(!pointInView(v,sheet)||paper.views.some(w=>w!==v&&pointInView(w,sheet))))return null
+  return {v,q:target,screenPoint:sheet,name:dist(point,target)>1e-8?'직교 보정':label}
+ }
+ const hit=result(q,name)
+ if(!hit)return null
+ hit.options=options.sort((a,b)=>a.score-b.score).slice(0,8)
+ hit.alternatives=[hit]
+ if(magnet.ask&&name)for(const o of hit.options){
+  if(o.d*scale>dist(q,p)*scale+8)continue
+  const other=result(o.q,o.name)
+  if(other&&!hit.alternatives.some(h=>dist(h.q,other.q)*scale<.25))hit.alternatives.push(other)
+ }
+ return hit
+}
+function commitMagnet(raw,hit,held=false){
+ if(!hit)return say('측정 가능한 같은 평면 뷰 안에서 선택하세요')
+ function apply(h){
+  snapName=h.name
+  if(h.name&&!held)pulse()
+  if(paper)return paperTap(raw,false,h)
+  if(correction)return correctPoint(h.q)
+  return measureTap(raw,h.q,false,hit.options)
+ }
+ if(hit.alternatives.length<2)return apply(hit)
+ const labels=hit.alternatives.map((h,i)=>(i+1)+' · '+(h.name||'자유')+' '+h.q.map(fmt).join(', '))
+ menu('스냅 후보',labels,t=>apply(hit.alternatives[labels.indexOf(t)]),'모델 좌표 기준 · 첫 번째가 추천점입니다.')
 }

@@ -121,13 +121,13 @@ function select(m,repaint=true){
  if(planPick)finishPlanPick(null)
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
  if(placing){placing.bitmap.close();placing=null}
- if(paper&&m!=='이동'&&m!=='배치 거리')return say('모델에서 편집 도구를 이용하세요')
+ if(paper&&m!=='이동'&&!sheetTool(m))return say('모델에서 편집 도구를 이용하세요')
  paperStart=null
  while(measureFuture.length&&!measureFuture.at(-1).record)measureFuture.pop()
  active=null;batch=[];finish.hidden=!['다중 선택','폴리선','영역 선택'].includes(m)&&!multiModes.includes(m);logBtn.hidden=!kinds.includes(m);hover=null;mode=m;pts=[];sel=-1;if(repaint)draw()
- Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)||(i===3&&m==='배치 거리')))
+ Array.from(bar.children).forEach((b,i)=>b.classList.toggle('on',!!tools[i]?.includes(m)||(i===3&&sheetTool(m))))
  siteBtn.classList.toggle('on',siteModes.includes(m))
- if(m!=='배치 거리')rememberTool(m)
+ if(!sheetTool(m))rememberTool(m)
  if(siteModes.includes(m))return say(m+' · '+(m==='점검 메모'?'위치 선택':m==='손그림'||m==='형광펜'?(deskState.pen?'펜으로 그리기 · 손가락으로 이동':'드래그로 그리기 · 두 손가락으로 이동'):'두 점을 선택하세요'))
  if(studioHints[m])return say(m+' · '+studioHints[m])
  if(editHints[m])return say(m+' · '+editHints[m])
@@ -220,9 +220,10 @@ function near(p,snap){
  return snap?point:target
 }
 function tap(raw,exact=false){
- if(paper)return mode==='배치 거리'?paperTap(raw,exact):undefined
+ if(paper)return sheetTool(mode)?(exact?paperTap(raw,true):commitMagnet(raw,magneticHit(raw))):undefined
  if(dimAdjust)return say('치수 조정 완료를 누른 후 다음 점을 선택하세요')
  if(placing)return placeTap(raw)
+ if(!exact&&usesMagnet())return commitMagnet(raw,magneticHit(raw))
  let p=exact?raw:near(raw,true),a=pts[0],b=pts[1]
  if(correction)return correctPoint(p)
  if(kinds.includes(mode))return measureTap(raw,p,exact)
@@ -292,9 +293,9 @@ function discardPreview(){
  if(['dimension','box','grip'].includes(gesture?.kind))requestDraw()
 }
 function settleMeasurementInput(){
- // Resolve a released tap with its original 16 px snapping radius before
+ // Resolve a released tap with its current snapping radius before
  // a wheel event or keyboard fit changes the model-to-screen transform.
- if(pendingTap&&kinds.includes(mode))finishTap()
+ if(pendingTap&&(kinds.includes(mode)||sheetTool(mode)))finishTap()
  if(gesture?.kind==='dimension')resetGesture()
 }
 function resetGesture(){
@@ -303,16 +304,25 @@ function resetGesture(){
  hideLens();gesture=null;touches.clear();finishTap(false)
  if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
 }
+function sheetTool(m){return m==='배치 거리'||m==='배치 면적'}
+function usesMagnet(){
+ return !planPick&&(paper?sheetTool(mode):kinds.includes(mode)&&!['객체','폐합 면적','자동 면적','일괄 선'].includes(mode))
+}
 function showLens(){
  lensFrame=0
  if(gesture?.kind!=='precision')return
  const p=touches.get(gesture.id)
  if(!p)return
  const raw=world(p)
- hover=paper?raw:near(raw,true)
- if(!kinds.includes(mode))snapName=hover===raw?'':'스냅'
- const live=paper?'':liveValue(hover)
- showSegment(hover)
+ const magnetic=usesMagnet()
+ const hit=gesture.hit=magnetic?magneticHit(raw,gesture):null
+ hover=magnetic?hit?.screenPoint||raw:paper?raw:near(raw,true)
+ if(magnetic)snapName=hit?.name||''
+ else if(!kinds.includes(mode))snapName=hover===raw?'':'스냅'
+ let live=paper?'':liveValue(hover)
+ if(paperStart&&hit?.v)live=mode==='배치 면적'?rectText(paperStart.point,hit.q):len(dist(paperStart.point,hit.q))
+ if(mode==='직사각형 면적'&&pts.length)live=rectText(pts[0],hover)
+  showSegment(hover)
  liveMeasure.hidden=!live;liveMeasure.textContent=live
  lens(p)
 }
@@ -406,6 +416,7 @@ c.onpointerup=e=>{
  if(kind==='ink'){if(stroke.length>1)siteAdd(stroke);return}
  if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
  if(kind==='precision'){
+ if(usesMagnet())return commitMagnet(world(p),finished.hit,true)
  if(planPick)finishPlanPick(world(p));else if(mode!=='이동'||placing)tap(world(p))
  }else if(kind==='waiting'){
  if(pendingTap){
@@ -455,7 +466,7 @@ function sample(){
 sample()
 sideLog.onclick=listResults
 sideStats.onclick=stats
-sideTools.onclick=measureMenu
+sideTools.onclick=measureFromSheet
 function updateActions(){
  if(!window.Device?.openUpdates)return []
  return ['앱 업데이트',...(Device.requestVersion?['업데이트 알림']:[])]

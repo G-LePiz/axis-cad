@@ -513,14 +513,17 @@ function local(e){
 }
 function lens(p){
  const l=loupe.getContext('2d'),[u,v]=p
+ const color=({끝점:'#55f5d0',교차점:'#ffda57',중점:'#6caaff','직교 보정':'#ffb66b'})[snapName]||(snapName?'#7cdfff':'#bcc7d5')
+ loupe.style.borderColor=color
  const diameter=Math.min(lensSize,W-8,H-8)
  loupe.style.width=loupe.style.height=diameter+'px'
  loupe.hidden=false
  loupe.style.left=Math.max(3,Math.min(W-diameter-3,u-diameter/2))+'px'
  loupe.style.top=(v>diameter+30?v-diameter-27:Math.min(H-diameter-3,v+26))+'px'
  l.clearRect(0,0,216,216)
- l.drawImage(c,(u-25)*c.width/W,(v-25)*c.height/H,50*c.width/W,50*c.height/H,0,0,216,216)
  const [a,b]=screen(hover)
- l.fillStyle='#092635';l.fillRect(35,154,146,34);l.font='bold 22px system-ui';l.fillStyle='#aeffed';l.textAlign='center';l.fillText(snapName||'자유',108,179)
- l.strokeStyle='#5bffdb';l.lineWidth=3;l.strokeRect(98+(a-u)*4.32,98+(b-v)*4.32,20,20)
+ l.drawImage(c,(a-25)*c.width/W,(b-25)*c.height/H,50*c.width/W,50*c.height/H,0,0,216,216)
+ l.fillStyle='#092635';l.fillRect(35,154,146,34);l.font='bold 22px system-ui';l.fillStyle=color;l.textAlign='center'
+ l.fillText(snapName==='끝점'?'꼭짓점 고정':snapName||'자유',108,179,140)
+ l.strokeStyle=color;l.lineWidth=3;l.strokeRect(98,98,20,20)
 }

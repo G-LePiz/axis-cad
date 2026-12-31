@@ -61,7 +61,9 @@ function measureFromSheet(){
  if(!paper)return measureMenu()
  const views=paper.views.filter(v=>v.width>0&&v.height>0&&v.viewHeight>0)
  const labels=views.map(v=>'뷰 '+v.viewportId+' 측정')
- menu('측정 위치',['배치에서 거리 측정','모델에서 면적 측정','모델 전체',...labels],t=>{
+ menu('측정 위치',['배치에서 거리 측정','배치에서 면적 측정','스냅','모델에서 면적 측정','모델 전체',...labels],t=>{
+ if(t==='스냅')return snapMenu()
+ if(t==='배치에서 면적 측정'){select('배치 면적');return say('같은 뷰 안의 대각선 두 모서리 · 배치 기록 전용')}
  if(t==='배치에서 거리 측정'){
  select('배치 거리');return say('같은 뷰 안에서 두 점을 선택하세요 · 모델 길이 기준')
  }

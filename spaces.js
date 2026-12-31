@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.50.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.55.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))
@@ -399,39 +399,45 @@ function modelToSheet(v,p){
  const {cx,cy,twist}=viewportModel(v)
  return add(pt(v.viewportCenter),rot(mul(sub(p,[cx,cy]),v.height/v.viewHeight),twist))
 }
-function paperTap(raw,exact){
+function flatView(v){
+ const d=v.viewDirection
+ return !(v.clippingBoundaryId&&v.clippingBoundaryId!=='0'||v.statusBitFlags&1||d&&(Math.abs(d.x)>1e-8||Math.abs(d.y)>1e-8||d.z<=0))
+}
+function rectText(a,b){return areaText(Math.abs((a[0]-b[0])*(a[1]-b[1])))}
+function paperTap(raw,exact,hit){
+ if(!exact&&!hit)return commitMagnet(raw,magneticHit(raw))
  const hits=paper.views.filter(v=>pointInView(v,raw))
  if(hits.length!==1)return say(hits.length?'뷰가 겹치는 곳은 측정할 수 없어요':'도면 뷰 안에서 점을 선택하세요')
- const v=hits[0],dir=v.viewDirection
- if(v.clippingBoundaryId&&v.clippingBoundaryId!=='0'||v.statusBitFlags&1||dir&&(Math.abs(dir.x)>1e-8||Math.abs(dir.y)>1e-8||dir.z<=0))
+ const v=hits[0]
+ if(!flatView(v))
   return say('원근·경사·비정형 뷰는 모델에서 측정하세요')
  if(paperStart&&paperStart.v!==v)return say('첫 점과 같은 뷰에서 선택하세요 · 되돌리기로 시작점 취소')
  let point=sheetToModel(v,raw)
  if(!point.every(Number.isFinite))return say('뷰 좌표를 확인할 수 없습니다')
- let snapped=false
- if(!exact){
-  let radius=10*v.viewHeight/(k*v.height)
-  const frozenIds=viewportFrozen(v),origin=point
-  nearby(origin,radius,o=>{
-   if(o.text||o.invisible||hidden.has(o.l)||frozenIds.has(currentScene.styles[o.s]?.handle))return
-   for(let n=o.block;n!=null&&n>=0&&currentScene.instances[n];n=currentScene.instances[n].parent)
-    if(frozenIds.has(currentScene.instances[n].layerHandle))return
-   for(const q of [o.p,o.q]){
-    if(!q)continue
-    const delta=dist(q,origin)
-    if(delta<radius&&pointInView(v,modelToSheet(v,q))){radius=delta;point=q;snapped=true}
-   }
-  })
+ const snapped=!!hit?.name
+ if(hit){
+  if(hit.v!==v)return say('같은 뷰에서 다시 선택하세요')
+  point=hit.q
  }
  if(!paperStart){
-  paperStart={v,point};paperFuture=[];draw()
+  paperStart={v,point,tool:mode};paperFuture=[];draw()
   return say('뷰 '+v.viewportId+' · 1 : '+fmt(v.viewHeight/v.height)+(snapped?' · 스냅':'')+' · 끝점 선택')
  }
  const length=dist(paperStart.point,point)
  if(!(length>0&&Number.isFinite(length)))return say('서로 다른 두 점을 선택하세요')
- paperMarks.push({id:v.viewportId,a:paperStart.point,b:point})
+ const rect=mode==='배치 면적'
+ if(rect){
+  const a=paperStart.point
+  if(point[0]===a[0]||point[1]===a[1])return say('대각선 모서리를 선택하세요')
+  for(const corner of [[point[0],a[1]],[a[0],point[1]]]){
+   const pos=modelToSheet(v,corner)
+   if(!pointInView(v,pos)||paper.views.some(w=>w!==v&&pointInView(w,pos)))return say('영역 전체가 같은 뷰 안에 있어야 합니다')
+  }
+ }
+ const value=rect?rectText(paperStart.point,point):len(length)
+ paperMarks.push({id:v.viewportId,a:paperStart.point,b:point,rect})
  paperStart=null;paperFuture=[]
- draw();measureNotice(len(length));say('뷰 '+v.viewportId+' · 거리 '+len(length)+(snapped?' · 스냅':''))
+ draw();measureNotice(value);say('뷰 '+v.viewportId+' · '+value+(snapped?' · 스냅':''))
  storePaperMarks()
 }
 function paperMarkKey(){return viewKey&&paper?viewKey+'.marks.'+paper.name:''}
@@ -450,14 +456,14 @@ function storePaperMarks(){
 function stepPaper(redo){
  if(redo&&paperFuture.length){
   const item=paperFuture.pop()
-  if(item.v)paperStart=item
+  if(item.v){if(item.tool!==mode)return say('측정 도구가 변경되었습니다');paperStart=item}
   else paperMarks.push(item)
  }else if(!redo&&paperStart){paperFuture.push(paperStart);paperStart=null}
  else if(!redo&&paperMarks.length)paperFuture.push(paperMarks.pop())
  draw();storePaperMarks();say('배치 측정 '+paperMarks.length+'개')
 }
 function paintPaperMarks(){
- measureSteps.hidden=mode!=='배치 거리'
+ measureSteps.hidden=!sheetTool(mode)
  measureUndo.disabled=!paperStart&&!paperMarks.length;measureRedo.disabled=!paperFuture.length
  g.save()
  g.lineWidth=1.6;g.strokeStyle=dimensionStyle.color;g.fillStyle='#54f6db'
@@ -465,9 +471,13 @@ function paintPaperMarks(){
   const v=paper.views.find(v=>v.viewportId===mark.id)
   if(!v||!visibleViewport(v))continue
   const a=modelToSheet(v,mark.a),b=modelToSheet(v,mark.b)
-  g.beginPath();g.moveTo(...screen(a));g.lineTo(...screen(b));g.stroke()
+  if(mark.rect){
+   const [u,w]=mark.a,[r,t]=mark.b
+   guidePath([mark.a,[r,w],mark.b,[u,t]].map(q=>modelToSheet(v,q)),true)
+   g.save();g.fillStyle='#47e4c633';g.fill();g.strokeStyle='#47e4c6';g.stroke();g.restore()
+  }else{g.beginPath();g.moveTo(...screen(a));g.lineTo(...screen(b));g.stroke()}
   for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
-  g.save();badge(len(dist(mark.a,mark.b)),mul(add(a,b),.5));g.restore()
+  g.save();badge(mark.rect?rectText(mark.a,mark.b):len(dist(mark.a,mark.b)),mul(add(a,b),.5));g.restore()
  }
  if(paperStart){g.beginPath();g.arc(...screen(modelToSheet(paperStart.v,paperStart.point)),5,0,2*Math.PI);g.fill()}
  g.restore()
