@@ -502,7 +502,7 @@ function paintPaperMarks(){
  measureUndo.disabled=!paperStart&&!paperMarks.length;measureRedo.disabled=!paperFuture.length
  g.save()
  g.lineWidth=1.6;g.strokeStyle=dimensionStyle.color;g.fillStyle='#54f6db'
- const occupied=[]
+ const occupied=[],pairs=rectanglePairs(paperMarks,true)
  for(const mark of paperMarks){
   const v=paper.views.find(v=>v.viewportId===mark.id)
   if(!v||!visibleViewport(v))continue
@@ -513,11 +513,14 @@ function paintPaperMarks(){
    guidePath([mark.a,[r,w],mark.b,[u,t]].map(q=>modelToSheet(v,q)),true)
    g.save();g.fillStyle=mark.minus?'#ff776533':'#47e4c633';g.fill();g.strokeStyle=mark.minus?'#ff7765':'#47e4c6';g.stroke();g.restore()
   }else{
+   if(pairs.has(mark)){outsideSide(a,b,pairs.get(mark),dist(mark.a,mark.b));continue}
    const layout={segments:[{unit:mark.unit,offset:mark.offset}]}
    distanceDimension(a,b,dimensionStyle.screen||!mark.unit?occupied:null,null,layout,0,dist(mark.a,mark.b))
    continue
   }
   for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
+  const model=[mark.a,[mark.b[0],mark.a[1]],mark.b,[mark.a[0],mark.b[1]]]
+  rectangleSides(model.map(q=>modelToSheet(v,q)),model,areaLabelUnit(mark.areaUnit,[a,b]),pairs.has(mark))
   areaBadge((mark.minus?'− ':'')+rectText(mark.a,mark.b),mul(add(a,b),.5),areaLabelUnit(mark.areaUnit,[a,b]))
  }
  if(paperStart?.path)paintSheetPath(paperStart.v,paperStart,true)

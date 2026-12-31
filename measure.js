@@ -523,16 +523,18 @@ function measureOverlay(){
  measureUndo.disabled=!(pts.length||batch.length||measuredNow.length)
  measureRedo.disabled=!measureFuture.length
  let occupied
+ const pairs=rectanglePairs(records,false)
  dimGrips=[];dimButtons();quantityMarks()
  g.save();g.lineWidth=2;g.strokeStyle='#57f4d2'
  for(let r of records){
  if(!(r.pin||r===active))continue
+ if(pairs.has(r)&&!r.rect&&!Number.isFinite(r.offsets?.[0])&&!(dimAdjust&&r===active)){dimensionLocations.set(r,outsideSide(r.points[0],r.points[1],pairs.get(r)));continue}
  if(linearModes.includes(r.type)&&r.points.length>=2){renderDimensions(r,dimensionStyle.screen?(occupied??=dimensionObstacles()):null);continue}
  let v=r.points
  if(r.circle){g.beginPath();g.arc(...screen(v[0]),r.radius*k,0,2*Math.PI)}
  else if(r.angle!=null)guidePath([v[1],v[0],v[2]])
  else guidePath(v,r.closed,r.pairs)
- if(r.area!=null){g.save();const color=roomColor(r);g.fillStyle=color+'33';g.fill();g.strokeStyle=color;g.stroke();g.restore();roomLabels(r);continue}
+ if(r.area!=null){g.save();const color=roomColor(r);g.fillStyle=color+'33';g.fill();g.strokeStyle=color;g.stroke();g.restore();roomLabels(r,pairs.has(r));continue}
  g.stroke()
  let center=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
  if(r.type==='좌표'){g.fillStyle='#56f4d3';g.fillRect(...sub(screen(center),[3,3]),6,6)}
@@ -618,7 +620,7 @@ function areaBadge(text,point,unit){
  }
  g.restore()
 }
-function roomLabels(r){
+function roomLabels(r,paired){
  const v=r.points
  let c=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
  if(!r.circle&&!roomContains(v,c)){
@@ -632,9 +634,55 @@ function roomLabels(r){
  }
  const unit=areaLabelUnit(r.areaUnit,v,r.radius)
  areaBadge((r.minus?'− ':'')+areaText(r.area),c,unit)
- if(r.rect)for(let i=0;i<2;i++){
-  const a=v[i],b=v[i+1]
-  if(dist(a,b)/unit>120)areaBadge(len(dist(a,b)),mul(add(a,b),.5),unit)
+ if(r.rect&&v.length===4)rectangleSides(v,v,unit,paired)
+}
+// Match the two source distances by projected endpoints, including old saved rooms.
+// Keep their actual lengths and manual adjustments, without duplicating the lines.
+function rectanglePairs(list,sheet){
+ const pairs=new Map()
+ function link(room,a,b,first,second){
+  if(!first||!second||!a||!b)return
+  const found=[]
+  for(const item of [first,second]){
+   if(sheet?(item.id!==room.id||item.rect||item.path):(!['거리','수평','수직'].includes(item.type)||!(item.pin||item===active)))return
+   const [p,q]=sheet?[item.a,item.b]:item.points
+   if(!p||!q)return
+   const axis=Math.abs(p[0]-q[0])>Math.abs(p[1]-q[1])?0:1,t=1-axis
+   if(Math.abs(p[t]-q[t])>Math.abs(p[axis]-q[axis])*.09)return
+   if(Math.min(p[axis],q[axis])!==Math.min(a[axis],b[axis])||Math.max(p[axis],q[axis])!==Math.max(a[axis],b[axis]))return
+   const m=(p[t]+q[t])/2,gap=.15*Math.min(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]))
+   if(m<Math.min(a[t],b[t])-gap||m>Math.max(a[t],b[t])+gap)return
+   found.push({item,axis})
+  }
+  if(found[0].axis===found[1].axis)return
+  const view=sheet&&paper.views.find(v=>v.viewportId===room.id)
+  if(sheet&&!view)return
+  const corners=[a,[b[0],a[1]],b,[a[0],b[1]]].map(q=>view?modelToSheet(view,q):q)
+  const unit=areaLabelUnit(room.areaUnit,corners)
+  pairs.set(room,true)
+  for(const {item} of found)pairs.set(item,{corners,unit})
+ }
+ list.forEach((r,i)=>{
+  if(r.rect&&(sheet||r.pin||r===active))link(r,sheet?r.a:r.points[0],sheet?r.b:r.points[2],list[i-2],list[i-1])
+ })
+ if(areaDraft&&!!areaDraft.view===sheet&&validAutoArea())link({id:areaDraft.view?.viewportId,areaUnit:areaDraft.areaUnit},areaDraft.points[0],areaDraft.points[2],areaDraft.prior,areaDraft.entry)
+ return pairs
+}
+function outsideSide(a,b,{corners,unit},actual){
+ const n=dist(a,b)
+ if(!n)return
+ const proj=corners.map(p=>cross(sub(b,a),sub(p,a))/n)
+ const lo=Math.min(...proj),hi=Math.max(...proj)
+ const u=dimensionStyle.screen?1/k:unit
+ const gap=Math.max(56,dimensionStyle.size*2+14)*u
+ const offset=Math.abs(lo)<Math.abs(hi)?lo-gap:hi+gap
+ return distanceDimension(a,b,null,offset,{unit:u},0,actual)
+}
+function rectangleSides(corners,model,unit,paired){
+ for(let i=0;i<2;i++){
+  const a=corners[i],b=corners[i+1],length=dist(model[i],model[i+1])
+  if(!paired)outsideSide(a,b,{corners,unit},length)
+  areaBadge(len(length),mul(add(a,b),.5),unit)
  }
 }
 function roomContains(v,[x,y]){
