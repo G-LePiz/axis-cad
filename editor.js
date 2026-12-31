@@ -26,13 +26,13 @@ function drawScene(){
  const obj=rows[sel]
  setLabel(details,['도구   '+mode,'현재층   '+layer,'도형   '+rows.length,'숨긴 층   '+hidden.size,'',...pts.map(([u,v],i)=>'점 '+(i+1)+'   '+fmt(u)+', '+fmt(v)),obj?'선택 층   '+obj.l:'',obj?.q?'길이   '+fmt(dist(obj.p,obj.q)):obj?.r?'반지름   '+fmt(obj.r):obj?.text||''].join('\n'))
 
- if(paper){freeFrame();setLabel(details,[paper.name,'배치 뷰   '+paper.views.length,'가림막   '+paper.masks.length,'삽입 문서   '+paper.inserts.length].join('\n'));indexRows();paintSheet();paintPaperMarks();return}
+ if(paper){freeFrame();setLabel(details,[paper.name,'배치 뷰   '+paper.views.length,'가림막   '+paper.masks.length,'삽입 문서   '+paper.inserts.length].join('\n'));indexRows();paintSheet();paintPaperMarks();paintDistanceEdit();return}
  modelBase();rememberNavigationMap();modelOverlays()
 }
 function modelOverlays(){
  reviewOverlay()
  g.strokeStyle=g.fillStyle='#68ffd5';g.lineWidth=2;g.beginPath()
- for(let p of pts){let [a,b]=screen(p);g.lineTo(a,b);g.fillRect(a-4,b-4,8,8)}g.stroke();measureOverlay();overlays();siteDraw();studioDraw()
+ for(let p of pts){let [a,b]=screen(p);g.lineTo(a,b);g.fillRect(a-4,b-4,8,8)}g.stroke();measureOverlay();overlays();siteDraw();studioDraw();paintDistanceEdit()
 }
 let autoFit=true
 // Search long, visible edges only. Match both corners even when two sheets share a side.
@@ -118,6 +118,7 @@ function zoom(f,p=[W/2,H/2],q=p){
  if(f!==1||dist(p,q)>.01)autoFit=false;let z=Math.max(1e-10,Math.min(1e10,k*f));[x,y]=add(q,mul(sub([x,y],p),z/k));k=z;if(touches.size)movingView();else requestDraw()}
 const tools=[['이동'],['선','원','사각형','문자','폴리선','블록 삽입'],['옮기기','복사','회전','자르기','삭제','영역 선택','그립 편집','객체 속성','붙여넣기',...Object.keys(editHints),'다시 실행'],kinds]
 function select(m,repaint=true){
+ distanceEdit=null
  if(!['거리','수평','수직','배치 거리','배치 수평','배치 수직'].includes(m)||correction)resetAutoArea()
  if(planPick)finishPlanPick(null)
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
@@ -221,6 +222,8 @@ function near(p,snap){
  return snap?point:target
 }
 function tap(raw,exact=false){
+ if(distanceEdit)return say('표시된 점을 끌거나 측정 도구에서 거리점 조정을 선택하세요')
+ if(mode==='배치 자동 면적')return paperTap(raw,true)
  if(paper)return sheetTool(mode)?(exact?paperTap(raw,true):commitMagnet(raw,magneticHit(raw))):undefined
  if(dimAdjust)return say('치수 조정 완료를 누른 후 다음 점을 선택하세요')
  if(placing)return placeTap(raw)
@@ -291,7 +294,7 @@ function discardPreview(){
  gesture.preview=null
  say(active.type+' '+describe(active))
  }
- if(['dimension','box','grip'].includes(gesture?.kind))requestDraw()
+ if(['endpoint','dimension','box','grip'].includes(gesture?.kind))requestDraw()
 }
 function settleMeasurementInput(){
  // Resolve a released tap with its current snapping radius before
@@ -307,7 +310,7 @@ function resetGesture(){
 }
 function sheetTool(m){return m.startsWith('배치 ')&&sheetKinds.includes(m.slice(3))}
 function usesMagnet(){
- return !planPick&&(paper?sheetTool(mode):kinds.includes(mode)&&!['객체','폐합 면적','자동 면적','일괄 선'].includes(mode))
+ return !planPick&&mode!=='배치 자동 면적'&&(paper?sheetTool(mode):kinds.includes(mode)&&!['객체','폐합 면적','자동 면적','일괄 선'].includes(mode))
 }
 function showLens(){
  lensFrame=0
@@ -359,7 +362,7 @@ c.onpointerdown=e=>{
  }
  touches.set(id,p)
  if(studioDown(id,p))return
- if(startDimDrag(id,p))return
+ if(startDistanceEdit(id,p)||startDimDrag(id,p))return
  if(mode==='손그림'||mode==='형광펜'){
  if(deskState.pen&&e.pointerType==='touch'){gesture={id,start:p,kind:'pan'};return}
  gesture={id,kind:'ink',stroke:[world(p)]};return
@@ -381,6 +384,7 @@ function movePointer(e){
  return
  }
  if(['box','grip'].includes(gesture.kind)){gesture.end=p;requestDraw();return}
+ if(gesture.kind==='endpoint')return moveDistanceEdit(p)
  if(gesture.kind==='dimension')return moveDimDrag(p)
  if(gesture.kind==='ink'){
  const w=world(p)
@@ -414,6 +418,7 @@ c.onpointerup=e=>{
  const stroke=gesture.stroke,finished=gesture
  gesture=null
  if(kind==='box'||kind==='grip')return studioUp(finished)
+ if(kind==='endpoint')return finishDistanceEdit(finished)
  if(kind==='dimension')return finishDimDrag(finished)
  if(kind==='ink'){if(stroke.length>1)siteAdd(stroke);return}
  if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()

@@ -414,6 +414,11 @@ function flatView(v){
 }
 function rectText(a,b){return areaText(Math.abs((a[0]-b[0])*(a[1]-b[1])))}
 function paperTap(raw,exact,hit){
+ if(mode==='배치 자동 면적'){
+  const views=paper.views.filter(v=>pointInView(v,raw))
+  if(views.length!==1||!flatView(views[0]))return say('겹치지 않는 평면 뷰를 선택하세요')
+  return findRoom(sheetToModel(views[0],raw),views[0])
+ }
  if(!exact&&!hit)return commitMagnet(raw,magneticHit(raw))
  const hits=paper.views.filter(v=>pointInView(v,raw))
  if(hits.length!==1)return say(hits.length?'뷰가 겹치는 곳은 측정할 수 없어요':'도면 뷰 안에서 점을 선택하세요')
@@ -513,9 +518,9 @@ function paintPaperMarks(){
    guidePath([mark.a,[r,w],mark.b,[u,t]].map(q=>modelToSheet(v,q)),true)
    g.save();g.fillStyle=mark.minus?'#ff776533':'#47e4c633';g.fill();g.strokeStyle=mark.minus?'#ff7765':'#47e4c6';g.stroke();g.restore()
   }else{
-   if(pairs.has(mark)){outsideSide(a,b,pairs.get(mark),dist(mark.a,mark.b));continue}
+   if(pairs.has(mark)&&!Number.isFinite(mark.aligned)){outsideSide(a,b,pairs.get(mark),dist(mark.a,mark.b));continue}
    const layout={segments:[{unit:mark.unit,offset:mark.offset}]}
-   distanceDimension(a,b,dimensionStyle.screen||!mark.unit?occupied:null,null,layout,0,dist(mark.a,mark.b))
+   distanceDimension(a,b,dimensionStyle.screen||!mark.unit?occupied:null,mark.aligned,layout,0,dist(mark.a,mark.b))
    continue
   }
   for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
@@ -529,20 +534,20 @@ function paintPaperMarks(){
 }
 
 // Distances and path vertices are kept in the originating viewport's model coordinates.
-const sheetKinds=['거리','수평','수직','면적','다각형','연속 길이','벽체','각도','호 길이','좌표']
+const sheetKinds=['자동 면적','거리','수평','수직','면적','다각형','연속 길이','벽체','각도','호 길이','좌표']
 function dispatchSheetTool(t){
  const kind=t==='면적'?'다각형':t==='직사각형 면적'?'면적':t
  if(sheetKinds.includes(kind)){
   select('배치 '+kind)
   say(t+' · 같은 뷰 · '+hints[t])
- }else if(['일괄 선','자동 면적','객체','폐합 면적','블록 수량','축척'].includes(t)){
+ }else if(['일괄 선','객체','폐합 면적','블록 수량','축척'].includes(t)){
   modelToolFromView(t,()=>t==='축척'?scaleMenu():t==='블록 수량'?inventoryMenu():select(t))
  }else if(t==='결과 목록')sheetResults()
  else if(t==='치수로 면적')sheetPair()
  else if(t==='벽체 내역')sheetResults(true)
  else if(t==='통계'){
   const data=sheetRecords()
-  const length=sum(data.map(r=>r.length||0)),area=sum(data.map(r=>(r.minus?-1:1)*(r.area||0)))
+  const length=sum(data.map(r=>r.length||0)),area=sum(data.map(r=>r.omit?0:(r.minus?-1:1)*(r.area||0)))
   menu(paper.name+' · 통계',['결과 목록','물량 산출'],v=>v==='결과 목록'?sheetResults():takeoff(),
     '측정 '+data.length+'개 · 길이 '+len(length)+' · 순면적 '+areaText(area))
  }else if(t==='CSV 저장'){
@@ -659,7 +664,7 @@ function sheetResults(walls=false){
    if(t==='삭제'){
     if(!confirm('이 배치 기록을 삭제할까요?'))return
     paperMarks=paperMarks.filter(o=>o!==m)
-   }else m.minus=!m.minus
+   }else{m.omit=false;m.minus=!m.minus}
    paperFuture=[];resetAutoArea();draw();storePaperMarks()
   },describe(r))
  })
