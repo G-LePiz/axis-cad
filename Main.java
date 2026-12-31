@@ -60,7 +60,7 @@ public class Main extends Activity {
   SharedPreferences prefs=getSharedPreferences("documents",MODE_PRIVATE);
   try{
    org.json.JSONArray old=new org.json.JSONArray(prefs.getString("items","[]"));
-   getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+   if(!DrawingProvider.AUTH.equals(uri.getAuthority()))getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);
    org.json.JSONArray list=new org.json.JSONArray();
    list.put(new org.json.JSONObject().put("uri",uri.toString()).put("name",name).put("size",size).put("time",System.currentTimeMillis()));
    for(int i=0;i<old.length();i++){
@@ -68,7 +68,7 @@ public class Main extends Activity {
     Uri previous=Uri.parse(item.getString("uri"));
     if(uri.equals(previous))continue;
     if(list.length()<12)list.put(item);
-    else try{getContentResolver().releasePersistableUriPermission(previous,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
+    else if(!DrawingProvider.AUTH.equals(previous.getAuthority()))try{getContentResolver().releasePersistableUriPermission(previous,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
    }
    prefs.edit().putString("items",list.toString()).apply();
   }catch(Exception ignored){}
@@ -78,7 +78,13 @@ public class Main extends Activity {
    Uri match=null;
    try{
     org.json.JSONArray items=new org.json.JSONArray(getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]"));
-    for(int i=0;i<items.length();i++){
+    if(scanned.contains(choice)){
+     Uri uri=Uri.parse(choice);
+     try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(uri,"r")){
+      if(fd!=null)match=uri;
+     }
+    }
+    for(int i=0;match==null&&i<items.length();i++){
      if(!choice.equals(items.getJSONObject(i).getString("uri")))continue;
      Uri uri=Uri.parse(choice);
      try(android.content.res.AssetFileDescriptor fd=getContentResolver().openAssetFileDescriptor(uri,"r")){
@@ -96,6 +102,107 @@ public class Main extends Activity {
     if(result==null)notice("파일을 다시 선택하세요. 위치나 접근 권한이 변경되었을 수 있어요.");
    });
   },"AXIS-recent").start();
+ }
+ private volatile int scanGeneration;
+ private volatile java.util.Set<String> scanned=java.util.Collections.emptySet();
+ private boolean storageAllowed(){
+  if(Build.VERSION.SDK_INT>=30)return Environment.isExternalStorageManager();
+  return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==0;
+ }
+ private void askStorage(){
+  if(Build.VERSION.SDK_INT<30){
+   requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},88);
+   return;
+  }
+  try{
+   startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+     Uri.parse("package:"+getPackageName())),88);
+  }catch(RuntimeException e){notice("설정에서 AXIS CAD의 모든 파일 접근 권한을 확인하세요.");}
+ }
+ public void onRequestPermissionsResult(int code,String[] names,int[] results){
+  super.onRequestPermissionsResult(code,names,results);
+  if(code==88&&isEditorAvailable())web.evaluateJavascript("refreshLibrary()",null);
+ }
+ private void scanStorage(String format,int request){
+  scanGeneration=request;
+  if(!storageAllowed()||!("dwg".equals(format)||"skp".equals(format)))return;
+  new Thread(()->{
+   java.util.ArrayDeque<File> folders=new java.util.ArrayDeque<>();
+   java.util.Set<String> seen=new java.util.HashSet<>();
+   java.util.Set<String> found=new java.util.HashSet<>();
+   org.json.JSONArray batch=new org.json.JSONArray();
+   folders.add(Environment.getExternalStorageDirectory());
+   if(Build.VERSION.SDK_INT>=30){
+    for(android.os.storage.StorageVolume volume:getSystemService(android.os.storage.StorageManager.class).getStorageVolumes()){
+     File root=volume.getDirectory();
+     if(root!=null)folders.add(root);
+    }
+   }
+   while(!folders.isEmpty()&&request==scanGeneration){
+    File folder=folders.pop();
+    if(!seen.add(folder.getAbsolutePath()))continue;
+    File[] files;
+    try{files=folder.listFiles();}catch(SecurityException e){continue;}
+    if(files==null)continue;
+    for(File file:files){
+     if(request!=scanGeneration)return;
+     try{
+      if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue;
+      if(file.isDirectory()){folders.push(file);continue;}
+      if(!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith("."+format)||!file.canRead()||!file.isFile())continue;
+      String uri=DrawingProvider.uri(file).toString();
+      found.add(uri);
+      batch.put(new org.json.JSONArray().put(file.getName()).put(file.getParent()).put(file.length()).put(file.lastModified()).put(uri));
+      if(batch.length()==100){sendBatch(request,batch,false);batch=new org.json.JSONArray();}
+     }catch(SecurityException ignored){}
+    }
+   }
+   if(request!=scanGeneration)return;
+   scanned=found;
+   sendBatch(request,batch,true);
+  },"AXIS-files").start();
+ }
+ private void sendBatch(int request,org.json.JSONArray batch,boolean done){
+  String js="libraryBatch("+request+","+batch+","+done+")";
+  runOnUiThread(()->{if(request==scanGeneration&&isEditorAvailable())web.evaluateJavascript(js,null);});
+ }
+ public static class DrawingProvider extends ContentProvider {
+  static final String AUTH="local.fieldcad.editor.drawings";
+  static Uri uri(File file){return new Uri.Builder().scheme("content").authority(AUTH).appendPath(file.getAbsolutePath()).build();}
+  private File resolve(Uri uri)throws IOException{
+   if(!AUTH.equals(uri.getAuthority())||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
+   File f=new File(uri.getLastPathSegment()).getCanonicalFile();
+   String path=f.getPath();
+   if(!path.toLowerCase(java.util.Locale.ROOT).matches(".*[.](dwg|skp)")||!f.isFile())throw new FileNotFoundException();
+   if(path.startsWith(Environment.getExternalStorageDirectory().getCanonicalPath()+"/"))return f;
+   if(Build.VERSION.SDK_INT>=30){
+    for(android.os.storage.StorageVolume volume:getContext().getSystemService(android.os.storage.StorageManager.class).getStorageVolumes()){
+     File root=volume.getDirectory();
+     if(root!=null&&path.startsWith(root.getCanonicalPath()+"/"))return f;
+    }
+   }
+   throw new FileNotFoundException();
+  }
+  public boolean onCreate(){return true;}
+  public String getType(Uri uri){return "application/octet-stream";}
+  public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
+   if(!"r".equals(mode))throw new FileNotFoundException();
+   try{return ParcelFileDescriptor.open(resolve(uri),ParcelFileDescriptor.MODE_READ_ONLY);}
+   catch(IOException e){throw new FileNotFoundException();}
+  }
+  public android.database.Cursor query(Uri uri,String[] columns,String selection,String[] args,String order){
+   try{
+    File f=resolve(uri);
+    if(columns==null)columns=new String[]{"_display_name","_size"};
+    android.database.MatrixCursor cursor=new android.database.MatrixCursor(columns);
+    android.database.MatrixCursor.RowBuilder row=cursor.newRow();
+    for(String col:columns)row.add("_display_name".equals(col)?f.getName():"_size".equals(col)?Long.valueOf(f.length()):null);
+    return cursor;
+   }catch(IOException e){return null;}
+  }
+  public Uri insert(Uri uri,ContentValues values){throw new UnsupportedOperationException();}
+  public int update(Uri uri,ContentValues values,String s,String[] args){throw new UnsupportedOperationException();}
+  public int delete(Uri uri,String s,String[] args){throw new UnsupportedOperationException();}
  }
  byte[] pending;
  private final long[] frameTimes=new long[240];
@@ -129,6 +236,7 @@ public class Main extends Activity {
   if(monitor!=null)getWindow().removeOnFrameMetricsAvailableListener(monitor);
   editorGone=true;
   dialogs.dismiss();
+  scanGeneration++;
   updates.close();
   super.onDestroy();
  }
@@ -203,6 +311,9 @@ public class Main extends Activity {
    }
   });
   web.addJavascriptInterface(new Object(){
+   @JavascriptInterface public boolean hasStorage(){return storageAllowed();}
+   @JavascriptInterface public void allowStorage(){runOnUiThread(Main.this::askStorage);}
+   @JavascriptInterface public void scanFiles(String format,int request){scanStorage(format,request);}
    @JavascriptInterface public String recentFiles(){return getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]");}
    @JavascriptInterface public void chooseRecent(String uri){recentChoice=uri==null?"":uri;}
    @JavascriptInterface public String claimFile(){return claimDocument();}
@@ -348,6 +459,7 @@ public class Main extends Activity {
  }
  protected void onActivityResult(int code,int result,Intent intent){
   super.onActivityResult(code,result,intent);
+  if(code==88){if(isEditorAvailable())web.evaluateJavascript("refreshLibrary()",null);return;}
   if(code==UpdateFlow.SETTINGS){updates.afterSettings();return;}
   Uri uri=result==RESULT_OK&&intent!=null?intent.getData():null;
   if(code==3&&uri!=null&&"content".equals(uri.getScheme()))loadPdf(uri,pdfPage);

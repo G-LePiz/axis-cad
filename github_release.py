@@ -25,7 +25,7 @@ def prepare():
     require(re.findall(r'Signer #\d+ certificate SHA-256 digest: (\w+)', info)==[cert],'기존 서명과 일치하지 않습니다.')
     badging=run(tools/'aapt2','dump','badging',apk)
     require(badging.startswith(f"package: name='local.fieldcad.editor' versionCode='{code}' versionName='{version}'"),'앱 ID 또는 빌드 번호 오류')
-    require(set(re.findall(r"uses-permission[^:]*: name='([^']+)'",badging))=={'android.permission.'+p for p in ['INTERNET','ACCESS_NETWORK_STATE','REQUEST_INSTALL_PACKAGES']},'앱 권한 오류')
+    require(set(re.findall(r"uses-permission[^:]*: name='([^']+)'",badging))=={'android.permission.'+p for p in ['INTERNET','ACCESS_NETWORK_STATE','REQUEST_INSTALL_PACKAGES','MANAGE_EXTERNAL_STORAGE','READ_EXTERNAL_STORAGE']},'앱 권한 오류')
     with zipfile.ZipFile(apk) as z:
         require(z.read('assets/index.html')==Path('../../FieldCAD.html').read_bytes(),'앱 자산 불일치')
         require(not any(n.lower().endswith(('.dwg','.skp','.jks','.pem','.keystore','.fcad','.dxf','.p12')) for n in z.namelist()),'배포 파일 확인 필요')

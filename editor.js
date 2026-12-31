@@ -75,6 +75,7 @@ function handleAndroidBack(){
  if(closeAppUpdate())return
  const dialog=document.querySelector('dialog[open]')
  if(dialog){dialog.close();return}
+ if(!library.hidden)return closeLibrary()
  DeviceExit.confirmExit(dirty)
 }
 function update(){info.textContent=label+'   ·   '+rows.length.toLocaleString()+'개   ·   '+'레이어 '+layer}
@@ -442,10 +443,12 @@ file.onchange=async()=>{
  const format=homeFormat
  homeFormat=''
  if(format&&!f.name.toLowerCase().endsWith('.'+format)){
-  homeHint.textContent=format.toUpperCase()+' 파일을 선택하세요.'
+  const hint=library.hidden?homeHint:libraryStatus
+  hint.textContent=format.toUpperCase()+' 파일을 선택하세요.'
   return
  }
  if(window.Device?.claimFile)fileTokens.set(f,Device.claimFile())
+ if(!library.hidden)closeLibrary()
  if(format==='skp'){
   fileHome.hidden=true
   space3d.addEventListener('close',showFileHome,{once:true})
@@ -609,8 +612,71 @@ if(window.Device?.recentFiles){
  homeBrand.append(document.querySelector('header strong').cloneNode(true))
  homeSettings.append(settingsBtn.querySelector('svg').cloneNode(true))
  homeSettings.onclick=()=>settingsBtn.click()
- homeDwg.onclick=()=>pickHomeFile('dwg')
- homeSkp.onclick=()=>pickHomeFile('skp')
+ homeDwg.onclick=()=>openLibrary('dwg')
+ homeSkp.onclick=()=>openLibrary('skp')
  homeEditor.onclick=()=>{homeFormat='';fileHome.hidden=true}
  showFileHome()
 }
+
+let libraryFormat='',libraryRequest=0,libraryFiles=[],libraryMatches=[],libraryShown=0
+function closeLibrary(){
+ libraryFormat=''
+ Device.scanFiles('',++libraryRequest)
+ library.hidden=true
+ libraryFiles=libraryMatches=[]
+ libraryRows.replaceChildren()
+}
+function openLibrary(format){
+ libraryFormat=format
+ library.hidden=false
+ libraryTitle.textContent=format.toUpperCase()+' 파일'
+ librarySearch.value=''
+ refreshLibrary()
+}
+function refreshLibrary(){
+ if(!libraryFormat)return
+ libraryFiles=libraryMatches=[]
+ libraryRows.replaceChildren()
+ libraryMore.hidden=true
+ const allowed=Device.hasStorage()
+ libraryPermission.hidden=allowed
+ librarySearch.hidden=!allowed
+ librarySearch.disabled=true
+ libraryStatus.textContent=allowed?'기기에서 찾는 중…':'기기 전체 검색 권한이 필요해요.'
+ Device.scanFiles(libraryFormat,++libraryRequest)
+}
+function libraryBatch(request,files,done){
+ if(request!==libraryRequest||!libraryFormat)return
+ libraryFiles.push(...files)
+ if(!done){libraryStatus.textContent=libraryFiles.length+'개 찾음 · 검색 중…';return}
+ libraryFiles.sort((a,b)=>b[3]-a[3])
+ librarySearch.disabled=false
+ filterLibrary()
+}
+function filterLibrary(){
+ const query=librarySearch.value.trim().toLowerCase()
+ libraryMatches=libraryFiles.filter(([name,path])=>!query||name.toLowerCase().includes(query)||path.toLowerCase().includes(query))
+ libraryRows.replaceChildren()
+ libraryShown=0
+ libraryStatus.textContent=libraryMatches.length?libraryMatches.length+'개 · 최근 수정순':'일치하는 파일이 없어요.'
+ appendLibrary()
+}
+function appendLibrary(){
+ for(const [name,path,size,time,uri] of libraryMatches.slice(libraryShown,libraryShown+80)){
+  const row=document.createElement('button')
+  row.textContent=name
+  const meta=document.createElement('small')
+  meta.textContent=path+' · '+(size/1e6).toFixed(1)+' MB · '+new Date(time).toLocaleDateString('ko-KR')
+  row.append(meta)
+  row.onclick=()=>pickHomeFile(libraryFormat,uri)
+  libraryRows.append(row)
+  libraryShown++
+ }
+ libraryMore.hidden=libraryShown>=libraryMatches.length
+}
+libraryBack.onclick=closeLibrary
+libraryRefresh.onclick=refreshLibrary
+libraryGrant.onclick=()=>Device.allowStorage()
+libraryManual.onclick=()=>pickHomeFile(libraryFormat)
+librarySearch.oninput=filterLibrary
+libraryMore.onclick=appendLibrary
