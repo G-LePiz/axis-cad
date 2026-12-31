@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.45.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.50.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))

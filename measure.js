@@ -1,17 +1,18 @@
-const kinds=['거리','연속 길이','일괄 선','면적','벽체','좌표','호 길이','객체','각도','수평','수직','폐합 면적']
+const kinds=['거리','연속 길이','일괄 선','면적','벽체','좌표','호 길이','객체','각도','수평','수직','폐합 면적','직사각형 면적','자동 면적']
 const snapKinds=['끝점','중점','중심','사분점','교차점','수직점','최근접','가상 교차','접점']
 let enabled=new Set(snapKinds.slice(0,5)),snapName='',digits=3,records=[],active=null,batch=[],bookKey='',ratio=1,sourceUnit=0,storeError=false
 const multiModes=['연속 길이','일괄 선','면적','벽체']
-const hints={'거리':'두 점을 선택하세요','연속 길이':'점을 이어 찍고 완료','일괄 선':'선을 눌러 추가하거나 제외한 뒤 완료','면적':'꼭짓점을 찍고 완료 또는 첫 점 선택','벽체':'벽을 따라 찍고 완료 후 높이 입력','좌표':'위치를 선택하세요','호 길이':'시작점 → 호 위의 점 → 끝점','객체':'선·원·가져온 호 또는 폴리선을 선택하세요','각도':'꼭짓점 → 첫 방향 → 둘째 방향','수평':'두 점의 X 차이','수직':'두 점의 Y 차이','폐합 면적':'원 또는 닫힌 폴리선의 테두리를 누르세요'}
+const hints={'직사각형 면적':'대각선 두 모서리를 선택하세요','자동 면적':'닫힌 직선 영역 안을 누르세요','거리':'두 점을 선택하세요','연속 길이':'점을 이어 찍고 완료','일괄 선':'선을 눌러 추가하거나 제외한 뒤 완료','면적':'꼭짓점을 찍고 완료 또는 첫 점 선택','벽체':'벽을 따라 찍고 완료 후 높이 입력','좌표':'위치를 선택하세요','호 길이':'시작점 → 호 위의 점 → 끝점','객체':'선·원·가져온 호 또는 폴리선을 선택하세요','각도':'꼭짓점 → 첫 방향 → 둘째 방향','수평':'두 점의 X 차이','수직':'두 점의 Y 차이','폐합 면적':'원 또는 닫힌 폴리선의 테두리를 누르세요'}
 let showDecimals=false
 try{showDecimals=localStorage.getItem('axisDecimals')==='1'}catch{}
 function saveDecimalMode(){try{localStorage.setItem('axisDecimals',showDecimals?'1':'0')}catch{}}
 const number=n=>Number(n.toFixed(showDecimals?digits:0))
 function len(n){return !units?number(n)+' 도면 단위':meters?number(n*units/1000)+' m':number(n*units)+' mm'}
-function areaText(a){return units?number(a*units**2/1e6)+' ㎡ · '+number(a*units**2/1e6*.3025)+' 평':number(a)+' 제곱 도면 단위'}
+function areaText(a){return units?(a*units**2/1e6).toFixed(2)+' ㎡ · '+(a*units**2/1e6*.3025).toFixed(2)+' 평':number(a)+' 제곱 도면 단위'}
 function describe(r){
  let parts=[]
  if(r.length!=null)parts.push(len(r.length))
+ if(r.rect)parts.push(len(dist(r.points[0],r.points[1]))+' × '+len(dist(r.points[1],r.points[2])))
  if(r.area!=null)parts.push((r.minus?'− ':'')+areaText(r.area))
  if(r.perimeter!=null)parts.push('둘레 '+len(r.perimeter))
  if(r.angle!=null)parts.push(number(r.angle)+'°')
@@ -281,6 +282,12 @@ function finishMeasure(){
 function measureTap(raw,p,exact){
  active=null;dimAdjust=false
  snapChoices=linearModes.includes(mode)&&!exact?collectSnaps(raw):[]
+ if(mode==='자동 면적')return findRoom(raw)
+ if(mode==='직사각형 면적'&&pts.length){
+ const a=pts[0]
+ if(a[0]===p[0]||a[1]===p[1])return say('가로와 세로가 모두 필요합니다')
+ return saveRoom([a,[p[0],a[1]],p,[a[0],p[1]]],true)
+ }
  if(['일괄 선','객체','폐합 면적'].includes(mode))return pickObject(raw)
  if(mode==='면적'&&pts.length>=3&&(exact?dist(p,pts[0])===0:dist(raw,pts[0])*k<16))return finishMeasure()
  if(pts.length&&!dist(pts.at(-1),p))return say('서로 다른 점을 선택하세요')
@@ -302,8 +309,10 @@ function measureTap(raw,p,exact){
  record({length:dist(...pts)})
 }
 function measureMenu(){
- const options=[...kinds,'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
+ const options=[...kinds.slice(0,4),'직사각형 면적','자동 면적','치수로 면적','물량 산출',...kinds.slice(4,-2),'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
  menu('측정',options,t=>{
+ if(t==='치수로 면적')return pairRoom()
+ if(t==='물량 산출')return takeoff()
  if(kinds.includes(t)){select(t);return}
  if(t==='치수 표시')return dimSettings()
  if(t==='치수 DXF')return menu('치수만 DXF 저장',['전체 거리 기록','고정 기록만'],v=>dimExport(v==='고정 기록만'?records.filter(r=>r.pin):records),'거리·수평·수직·연속 길이를 원래 도면 좌표에 정렬 치수로 저장합니다. 배경 도형은 포함하지 않습니다.')
@@ -322,7 +331,7 @@ function measureMenu(){
  if(t==='통계')return stats()
  listResults()
  },(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개')
- panel.classList.add('measure');Array.from(items.children).forEach(addGlyph)
+ panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<8?3:i-4))
 }
 function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
 function scaleMenu(){
@@ -356,8 +365,10 @@ function listResults(){
  }
 }
 function recordMenu(r){
- let options=['위치 보기',...(editableKinds.includes(r.type)?['측정점 수정']:[]),...(r.height?['문·창 차감']:[]),r.pin?'고정 해제':'도면에 고정','이름 변경','메모',...(linearModes.includes(r.type)?['스냅 후보','실측 비교','치수선 자동 배치','치수 DXF']:[]),...(r.area!=null?[r.minus?'면적 더하기':'면적 빼기']:[]),'목록','삭제']
+ let options=['위치 보기',...(editableKinds.includes(r.type)?['측정점 수정']:[]),...(r.height?['문·창 차감']:[]),r.pin?'고정 해제':'도면에 고정','이름 변경','메모',...(linearModes.includes(r.type)?['스냅 후보','실측 비교','치수선 자동 배치','치수 DXF']:[]),...(r.area!=null?['물량 산출','영역 색상',r.minus?'면적 더하기':'면적 빼기']:[]),'목록','삭제']
  menu(r.name,options,t=>{
+ if(t==='물량 산출')return takeoff()
+ if(t==='영역 색상')return menu('영역 색상',Object.keys(roomColors),v=>{r.tint=v;refresh();keep()})
  if(t==='목록')return listResults()
  if(t==='스냅 후보')return resultSnaps(r)
  if(t==='실측 비교')return compareActual(r)
@@ -377,7 +388,7 @@ function recordMenu(r){
  else if(t==='메모')r.note=prompt('메모',r.note)??r.note
  else if(t.startsWith('면적'))r.minus=!r.minus
  else r.pin=!r.pin
- refresh();listResults()
+ refresh();keep();listResults()
  },[describe(r),r.height?'높이 '+r.height+' m · 개구부 '+r.opening+' ㎡':'',r.segments?.map((n,i)=>(i+1)+'구간 '+len(n)).join(' / '),openingLabel(r),r.note].filter(Boolean).join('\n'))
 }
 function stats(){
@@ -438,14 +449,14 @@ function measureOverlay(){
  if(r.circle){g.beginPath();g.arc(...screen(v[0]),r.radius*k,0,2*Math.PI)}
  else if(r.angle!=null)guidePath([v[1],v[0],v[2]])
  else guidePath(v,r.closed,r.pairs)
- if(r.area!=null){g.fillStyle=r.minus?'#ff776544':'#47e4c637';g.fill()}
+ if(r.area!=null){g.save();const color=roomColor(r);g.fillStyle=color+'33';g.fill();g.strokeStyle=color;g.stroke();g.restore();roomLabels(r);continue}
  g.stroke()
  let center=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
  if(r.type==='좌표'){g.fillStyle='#56f4d3';g.fillRect(...sub(screen(center),[3,3]),6,6)}
  badge(r.area!=null?describe(r):r.height?number(netWall(r))+' ㎡':describe(r).split(' · ')[0],center)
  }
  if(mode==='일괄 선')for(let i of batch){let o=rows[i];guidePath([o.p,o.q]);g.stroke();badge(len(dist(o.p,o.q)),mul(add(o.p,o.q),.5))}
- if(mode==='면적'&&pts.length>=3){guidePath(pts,true);g.fillStyle='#47e4c632';g.fill()}
+ if(mode==='면적'&&pts.length>=3){guidePath(pts,true);g.fillStyle='#47e4c632';g.fill();const live=pts.length<=300&&polygon(pts);if(live)badge(areaText(live.area),pts.at(-1))}
  if(mode==='연속 길이'&&pts.length>1)renderDimensions({points:pts,dimLayout:chainLayout},dimensionStyle.screen?(occupied??=dimensionObstacles()):null)
  if(mode==='벽체')segments(pts).forEach((v,i)=>badge(len(v),mul(add(pts[i],pts[i+1]),.5)))
  if(correction){
@@ -496,4 +507,137 @@ function traceMeasure(r,undoing=false){
  const rot='rotate('+angle(f.u)+'rad)'
  const animation=line.animate([{opacity:0,transform:rot+' scaleX(.04)'},{opacity:1,transform:rot}],{duration:undoing?140:190,direction:undoing?'reverse':'normal',easing:'ease-out'})
  animation.onfinish=animation.oncancel=()=>line.remove()
+}
+
+const roomColors={'민트':'#47e4c6','하늘':'#60bcff','노랑':'#ffcb51','보라':'#cb97ff'}
+function roomColor(r){return r.minus?'#ff7765':roomColors[r.tint]||roomColors.민트}
+function roomLabels(r){
+ const v=r.points
+ let c=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
+ if(!r.circle&&!roomContains(v,c)){
+  const xs=[]
+  for(let i=0;i<v.length;i++){
+   const [a,b]=v[i],[d,e]=v[(i+1)%v.length]
+   if((b>c[1])!==(e>c[1]))xs.push(a+(d-a)*(c[1]-b)/(e-b))
+  }
+  xs.sort((a,b)=>a-b)
+  for(let i=0,w=0;i+1<xs.length;i+=2)if(xs[i+1]-xs[i]>w){w=xs[i+1]-xs[i];c[0]=xs[i]+w/2}
+ }
+ badge((r.minus?'− ':'')+areaText(r.area),c)
+ if(r.rect)for(let i=0;i<2;i++){
+  const a=v[i],b=v[i+1]
+  if(dist(a,b)*k>120)badge(len(dist(a,b)),mul(add(a,b),.5))
+ }
+}
+function roomContains(v,[x,y]){
+ let inside=false
+ for(let i=0,j=v.length-1;i<v.length;j=i++){
+  const [a,b]=v[i],[c,d]=v[j]
+  if((b>y)!==(d>y)&&x<a+(c-a)*(y-b)/(d-b))inside=!inside
+ }
+ return inside
+}
+function saveRoom(points,rect=false){
+ const data=polygon(points)
+ if(!data)return say('경계를 확인하세요')
+ record({...data,type:'면적',name:'공간 '+(records.length+1),points,rect})
+}
+function pairRoom(first){
+ const lines=records.filter(r=>['거리','수평','수직'].includes(r.type)&&r.length>0&&r!==first)
+ if(!lines.length)return say('가로와 세로 거리 기록이 필요합니다')
+ const labels=lines.map((r,i)=>(i+1)+'. '+r.name+' · '+len(r.length))
+ menu(first?'세로 치수 선택':'가로 치수 선택',labels,t=>{
+  const r=lines[labels.indexOf(t)]
+  if(!first)return pairRoom(r)
+  const [a,b]=first.points,[c,d]=r.points
+  if(Math.abs(a[1]-b[1])>first.length*.001||Math.abs(c[0]-d[0])>r.length*.001)return say('수평 기록과 수직 기록을 차례로 선택하세요')
+  const v=[[a[0],c[1]],[b[0],c[1]],[b[0],d[1]],[a[0],d[1]]]
+  select('직사각형 면적');confirmRoom(v,true)
+ },'가로 X 범위와 세로 Y 범위를 사용합니다')
+}
+function confirmRoom(v,rect=false){
+ const shape=polygon(v)
+ if(!shape)return
+ guidePath(v,true);g.save();g.fillStyle='#47e4c657';g.fill();g.strokeStyle='#47e4c6';g.stroke();g.restore()
+ menu('영역 확인',['면적 저장','다시 선택'],t=>{if(t==='면적 저장')saveRoom(v,rect);else draw()},areaText(shape.area)+' · 둘레 '+len(shape.perimeter)+' · 가구와 도곽이 포함됐는지 확인하세요')
+ panel.addEventListener('close',()=>draw(),{once:true})
+}
+function findRoom(p){
+ // Only unambiguous closed chains. Never bridge a door or guess at a junction.
+ const graph=new Map(),suppressed=hiddenParents(currentScene)
+ const key=q=>q.join(',')
+ for(const o of rows){
+  if(!o.q||!o.p||o.arcLen||o.invisible||hidden.has(o.l)||suppressed.has(o.block)||o.sourcePoly?.vertices.some(v=>v.bulge))continue
+  const a=key(o.p),b=key(o.q)
+  if(a===b)continue
+  const prefix=JSON.stringify([o.l,o.group??null])+':'
+  for(const [u,v,q] of [[a,b,o.p],[b,a,o.q]]){
+   const id=prefix+u
+   if(!graph.has(id))graph.set(id,{q,edges:new Set()})
+   graph.get(id).edges.add(prefix+v)
+  }
+ }
+ let best=null,min=Infinity
+ const seen=new Set()
+ for(const [start,node] of graph){
+  if(seen.has(start)||node.edges.size!==2)continue
+  let prev=null,id=start
+  const ring=[]
+  while(!seen.has(id)&&ring.length<512){
+   seen.add(id)
+   const {q,edges}=graph.get(id)
+   if(edges.size!==2)break
+   ring.push(q)
+   const [a,b]=edges
+   ;[prev,id]=[id,a===prev?b:a]
+  }
+  if(id!==start||ring.length<3||!roomContains(ring,p))continue
+  const shape=polygon(ring)
+  if(shape&&shape.area<min){best=ring;min=shape.area}
+ }
+ if(best)return confirmRoom(best)
+ menu('닫힌 직선 경계 없음',['다각형으로 측정','다시 선택'],t=>{if(t==='다각형으로 측정')select('면적')},'틈이나 분기점이 있으면 모서리를 직접 선택하세요.')
+}
+
+function takeoffRows(loss){
+ const data=[['공간','구분','면적 ㎡','평','둘레·길이 m','로스율 %','필요량 ㎡']]
+ for(const wall of [false,true]){
+  let net=0,count=0
+  for(const r of records){
+   if(wall?!r.height:r.area==null)continue
+   const a=wall?netWall(r):r.area*(r.minus?-1:1)*units**2/1e6
+   net+=a;count++
+   data.push([r.name,wall?'벽체':r.minus?'공제':'면적',a,a*.3025,(wall?r.length:r.perimeter||0)*units/1000,loss,a*(1+loss/100)])
+  }
+  if(count)data.push([wall?'벽체 합계':'순면적','합계',net,net*.3025,'',loss,net*(1+loss/100)])
+ }
+ return data
+}
+function takeoff(loss=10){
+ if(!units)return menu('도면 단위 확인',['축척 설정'],scaleMenu,'실제 길이를 먼저 설정하세요.')
+ const data=takeoffRows(loss),totals=data.filter(r=>r[1]==='합계')
+ if(!totals.length)return say('면적 또는 벽체를 먼저 측정하세요')
+ const labels=totals.map(([name,,a,p])=>name+' '+a.toFixed(2)+' ㎡ · '+p.toFixed(2)+'평 → 필요량 '+(a*(1+loss/100)).toFixed(2)+' ㎡')
+ const rates=[0,5,10,15].map(n=>(n===loss?'✓ ':'')+n+'%')
+ menu('물량 산출 · 로스율 '+loss+'%',[...rates,'기록 수정·공제','엑셀 저장'],t=>{
+  if(t==='기록 수정·공제')return listResults()
+  if(t==='엑셀 저장'){
+   if(totals.some(r=>r[2]<0))return say('공제 면적이 합계보다 큽니다')
+   return saveBytes('xlsx',roomWorkbook(data))
+  }
+  takeoff([0,5,10,15][rates.indexOf(t)])
+ },labels.join('\n')+'\n전체 기록 기준 · 겹친 영역도 합산됩니다.')
+ help.style.whiteSpace='pre-line'
+}
+function roomWorkbook(data){
+ const ns='http://schemas.openxmlformats.org/',ss=ns+'spreadsheetml/2006/main',rel=ns+'officeDocument/2006/relationships'
+ const files={},put=(name,xml)=>files[name]=fflate.strToU8('<?xml version="1.0" encoding="UTF-8"?>'+xml)
+ const link=(type,path)=>'<Relationships xmlns="'+ns+'package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/'+type+'" Target="'+path+'"/></Relationships>'
+ put('_rels/.rels',link('officeDocument','xl/workbook.xml'))
+ put('xl/_rels/workbook.xml.rels',link('worksheet','worksheets/sheet1.xml'))
+ put('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+ put('xl/workbook.xml','<workbook xmlns="'+ss+'" xmlns:r="'+rel+'"><sheets><sheet name="물량 산출" sheetId="1" r:id="rId1"/></sheets></workbook>')
+ const cell=v=>typeof v==='number'?'<c><v>'+Number(v.toFixed(6))+'</v></c>':'<c t="inlineStr"><is><t>'+v.replace(/[\x00-\x1f]/g,' ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+'</t></is></c>'
+ put('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ss+'"><cols><col min="1" max="7" width="22" customWidth="1"/></cols><sheetData>'+data.map(row=>'<row>'+row.map(cell).join('')+'</row>').join('')+'</sheetData></worksheet>')
+ return fflate.zipSync(files)
 }

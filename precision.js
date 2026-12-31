@@ -14,7 +14,7 @@ function revised(r,i,p){
  const a=v[0],b=v[1]
  if(r.type==='수평')v[1-i][1]=p[1]
  if(r.type==='수직')v[1-i][0]=p[0]
- const patch={points:v}
+ const patch={points:v,rect:false}
  if(r.type==='좌표')return patch
  if(r.type==='각도'){
  if(!dist(a,b)||!dist(a,v[2]))return null

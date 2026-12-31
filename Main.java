@@ -505,7 +505,7 @@ public class Main extends Activity {
    }
    @JavascriptInterface public synchronized void clearDraft(){abortDraft();endRead();recovery.delete();}
    @JavascriptInterface public void save(String ext,String payload){
-    if(!ext.matches("dwg|dxf|fcad|json|csv|txt"))return;
+    if(!ext.matches("dwg|dxf|fcad|json|csv|xlsx|txt"))return;
     final byte[] data=Base64.decode(payload,Base64.DEFAULT);
     runOnUiThread(()->{
      if(pending!=null){notice("진행 중인 저장을 먼저 마쳐 주세요.");return;}
