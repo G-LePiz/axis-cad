@@ -31,9 +31,11 @@ jobs:
           mkdir -p ../sdk
           curl -fsSL https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.38.0/ecj-3.38.0.jar -o ../sdk/ecj.jar
           echo '97c566b120009c203a2fc8b291f4a9adbc171cf1ccb70f06f6b4e1828c00ce8e  ../sdk/ecj.jar' | sha256sum -c
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
           export TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [[ ! -f "$ANDROID_JAR" || ! -x "$TOOLS/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
           npm ci --ignore-scripts
           python -m pip install wasmtime==36.0.0
           python build.py
@@ -63,7 +65,11 @@ jobs:
         with:
           name: unsigned
           path: .
-      - run: sdkmanager "build-tools;35.0.0"
+      - name: Check Android signing tools
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'
+          fi
       - name: Sign protected release
         working-directory: scratch/cad
         env:
