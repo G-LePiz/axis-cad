@@ -1,7 +1,10 @@
-const deskState={right:false,pen:false,light:false,quick:'',recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
+const deskState={motion:true,autoHide:false,width:208,grid:false,order:0,right:false,pen:false,light:false,quick:'',recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
 function applyDesk(){
  document.body.classList.toggle('reverse',deskState.right)
  document.body.classList.toggle('day',deskState.light)
+ document.body.classList.toggle('still',!deskState.motion)
+ document.body.style.setProperty('--rail',deskState.width+'px')
+ railSize.value=deskState.width
  pinTools.replaceChildren()
  for(const m of deskState.favorites){
  const b=document.createElement('button');b.textContent=m;b.onclick=()=>runTool(m);pinTools.append(b)
@@ -14,7 +17,9 @@ function setFocus(on){
  document.body.classList.toggle('focusMode',on);exitFocus.hidden=!on
 }
 function workspaceMenu(){
- menu('화면 설정',[deskState.right?'도구 왼쪽':'도구 오른쪽',deskState.light?'어두운 배경':'밝은 배경','도구 고정',deskState.pen?'손가락 필기 허용':'펜 전용 필기','집중 모드','즐겨찾기 편집',deskState.haptic?'진동 끄기':'진동 켜기'],t=>{
+ menu('화면 설정',[deskState.motion?'애니메이션 끄기':'애니메이션 켜기',deskState.autoHide?'자동 숨김 끄기':'자동 숨김 켜기',deskState.right?'도구 왼쪽':'도구 오른쪽',deskState.light?'어두운 배경':'밝은 배경','도구 고정',deskState.pen?'손가락 필기 허용':'펜 전용 필기','집중 모드','즐겨찾기 편집',deskState.haptic?'진동 끄기':'진동 켜기'],t=>{
+ if(t.startsWith('애니메이션')){deskState.motion=!deskState.motion;applyDesk();return}
+ if(t.startsWith('자동 숨김')){deskState.autoHide=!deskState.autoHide;applyDesk();return}
  if(t==='즐겨찾기 편집')return editDock()
  if(t.startsWith('진동')){deskState.haptic=!deskState.haptic;applyDesk();pulse();return}
  if(t==='도구 고정')return menu('바로 가기',['해제','선','원','사각형',...kinds,...siteModes,...Object.keys(editHints)],m=>{
@@ -34,6 +39,10 @@ try{
  if(v){
  const valid=['선','원','사각형','문자','옮기기','복사','회전','자르기','삭제',...kinds,...siteModes,...Object.keys(editHints),...Object.keys(studioHints)]
  for(const key of ['recent','favorites'])if(Array.isArray(v[key]))deskState[key]=v[key].filter(t=>valid.includes(t)).slice(0,6)
+ deskState.motion=v.motion!==false;deskState.autoHide=!!v.autoHide
+ deskState.grid=!!v.grid
+ if([0,1,2].includes(v.order))deskState.order=v.order
+ if(Number.isInteger(v.width)&&v.width>=176&&v.width<=320)deskState.width=v.width
  deskState.haptic=v.haptic!==false
  deskState.pen=!!v.pen;deskState.right=!!v.right;deskState.light=!!v.light
  if(['선','원','사각형',...kinds,...siteModes,...Object.keys(editHints)].includes(v.quick))deskState.quick=v.quick
@@ -41,7 +50,7 @@ try{
 }catch{}
 applyDesk()
 document.addEventListener('keydown',e=>{
- if(panel.open||busy.open||updateDialog.open||e.altKey||e.repeat)return
+ if(e.target.matches('input,select,textarea')||!fileHome.hidden||!library.hidden||panel.open||busy.open||updateDialog.open||e.altKey||e.repeat)return
  if(space3d.open){
  if(e.key==='Escape'){space3d.close();return}
  if(!document.body.classList.contains('paired')||space3d.contains(e.target))return
@@ -96,7 +105,7 @@ function editDock(){
 toolDock.onclick=dockMenu
 c.addEventListener('contextmenu',e=>{e.preventDefault();if(e.pointerType==='mouse'&&!paper&&!panel.open){resetGesture();dockMenu()}})
 document.addEventListener('keydown',e=>{
- if(panel.open||busy.open||updateDialog.open||paper||space3d.open||placing||e.repeat)return
+ if(e.target.matches('input,select,textarea')||!fileHome.hidden||!library.hidden||panel.open||busy.open||updateDialog.open||paper||space3d.open||placing||e.repeat)return
  const key=e.key.toLowerCase()
  if((e.ctrlKey||e.metaKey)&&['c','v'].includes(key)){
  e.preventDefault()

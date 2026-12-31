@@ -271,3 +271,75 @@ body.paired #settingsBtn{padding:0}
 #measureSteps button{background:#132540ed;border:1px solid #365780;color:#ecf5ff;border-radius:12px;padding:0 12px;height:44px;font-size:13px}
 #measureSteps button:disabled{color:#8495ab;border-color:#263953}
 body:not(.day):not(.paper) #stage.dwgModel{background:#212830}
+/* AXIS 0.42 — shared surfaces, touch feedback and responsive rails */
+:root{--edge:#2a405e;--card:#13223a;--ease:cubic-bezier(.2,.85,.25,1);--rail:208px}
+body,button,input,select,aside pre{font-family:AxisPretendard,system-ui,sans-serif;letter-spacing:-.015em}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
+button:disabled{opacity:.58}
+#fileHome:not([hidden]),#library:not([hidden]){background:radial-gradient(ellipse at 10% 0,#142c52,transparent 430px),#091221}
+#fileHome main,#library main{max-width:1000px}
+#fileHome h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.05em;margin:clamp(16px,4vh,40px) 0 16px}
+#fileHome #homeEditor,#fileHome #homeSettings{border:1px solid var(--edge);border-radius:14px;background:#142440}
+#fileHome .homeChoices button{isolation:isolate;position:relative;overflow:hidden;box-shadow:inset 0 1px #ffffff14,0 8px 22px #0002;gap:2px;line-height:1.35;letter-spacing:.02em}
+.homeChoices button:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#ffffff0b 1px,transparent 1px),linear-gradient(#ffffff0b 1px,transparent 1px);background-size:18px 18px;mask-image:linear-gradient(35deg,transparent 25%,black)}
+.homeChoices button:after{content:"↗";position:absolute;top:12px;right:16px;color:#c8e4ff;font-size:20px}
+#fileHome .homeChoices svg{margin-bottom:12px;stroke-width:1.35}
+.recentHeading,#fileOptions:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px}
+.recentHeading{margin:24px 0 8px}
+#fileHome .recentHeading h2{margin:0}
+#recentCount{color:var(--mint);font-size:14px;margin-left:4px}
+#fileHome #recentView,#library #fileView{display:flex;align-items:center;gap:7px;color:#bbd7ff}
+:is(#recentView,#fileView) svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+#fileOrder{background:#14243d;color:#deecff;border:1px solid var(--edge);padding:0 10px;height:44px;border-radius:12px;font-size:14px}
+#fileOptions{margin:0 0 10px}
+#homeList,#libraryRows{display:grid;gap:10px;grid-template-columns:minmax(0,1fr);padding-bottom:12px}
+#fileHome #homeList button,#library #libraryRows button{background:var(--card);border:1px solid #223751;border-radius:16px;padding:12px;gap:12px;line-height:1.42;white-space:normal;overflow-wrap:anywhere;min-width:0;color:#eff5ff;font-size:15px}
+:is(#homeList,#libraryRows) span{min-width:0;max-width:100%}
+:is(#homeList,#libraryRows) small{font-size:12px;font-variant-numeric:tabular-nums}
+#homeList.tilesView,#libraryRows.tilesView{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(132px,calc(50% - 6px))),1fr))}
+#fileHome #homeList.tilesView button,#library #libraryRows.tilesView button{flex-direction:column;align-items:stretch;justify-content:flex-start;padding:9px;font-size:14px}
+#homeList.tilesView b,#libraryRows.tilesView b{width:100%;height:clamp(96px,24vw,165px);font-size:18px}
+.tilesView small{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#library .libraryBar:first-child{position:sticky;top:-12px;z-index:2;background:#0c192dfc;border-radius:16px;padding:0 6px;margin-bottom:14px}
+#librarySearch:focus{border-color:var(--mint)}
+#libraryStatus{font-size:13px}
+#railWidth{display:none}
+@media(min-width:700px){
+ #homeList,#libraryRows{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #homeList.tilesView,#libraryRows.tilesView{grid-template-columns:repeat(auto-fill,minmax(196px,1fr))}
+ #fileHome .homeChoices button{grid-template-columns:74px 1fr;align-items:center;column-gap:16px;padding:24px;font-size:26px}
+ #fileHome .homeChoices svg{grid-row:1/3;width:64px;height:64px;margin:0}
+ #fileHome .homeChoices small{grid-column:2}
+}
+@media(min-width:840px) and (min-height:560px),(min-width:1000px) and (min-height:460px){
+ body:not(.paired):not(.focusMode){grid-template-columns:84px minmax(0,1fr) min(var(--rail),32vw)}
+ body.reverse:not(.paired):not(.focusMode){grid-template-columns:min(var(--rail),32vw) minmax(0,1fr) 84px}
+ #railWidth{display:flex;align-items:center;gap:8px;color:var(--label);font-size:12px;flex:none;white-space:nowrap}
+ #railSize{min-width:0;flex:1;height:40px;accent-color:var(--mint);touch-action:none}
+}
+#measureSteps:not([hidden]){gap:2px;padding:3px;background:#0c172bf5;border:1px solid var(--edge);border-radius:16px;box-shadow:0 4px 16px #0003}
+#measureSteps button{background:transparent;border:none;color:#cbe2ff;font-weight:600}
+#measureSteps button:disabled{opacity:.48}
+#measureToast:not([hidden]){position:absolute;top:72px;left:0;right:0;margin:auto;width:max-content;max-width:90%;padding:9px 15px;background:#102f39f7;border:1px solid #28796e;color:#89ffea;box-shadow:0 5px 20px #0003;border-radius:18px;font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;z-index:2}
+#loupe{box-shadow:0 0 0 4px #0a172dd9,0 12px 26px #0008;z-index:3}
+#actions button{border-radius:14px;box-shadow:0 4px 12px #0002}
+#liveMeasure{bottom:65px}
+body.day #stage :is(#measureSteps,#measureToast){filter:hue-rotate(-180deg) invert(1)}
+body.quietPan :is(header,nav,#strip,#actions,#measureSteps,footer){opacity:0;pointer-events:none}
+#busy progress{height:8px;border:0;border-radius:8px;overflow:hidden}
+#busy progress::-webkit-progress-bar{background:#223954}
+#busy progress::-webkit-progress-value{background:linear-gradient(90deg,#307bff,#36e1c6)}
+@keyframes axisEnter{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes axisMark{from{opacity:0;transform:scale(.76) rotate(-10deg)}to{opacity:1;transform:none}}
+@keyframes axisTool{from{transform:scale(.86)}65%{transform:scale(1.06)}to{transform:none}}
+@media(prefers-reduced-motion:no-preference){
+ body:not(.still) :is(#fileHome:not([hidden]) main,#library:not([hidden]) main,#panel[open],#busy[open],#updateDialog[open],#measureSteps:not([hidden])){animation:axisEnter 210ms var(--ease)}
+ body:not(.still) #homeBrand svg{animation:axisMark 320ms var(--ease)}
+ body:not(.still) button{transition:transform 115ms var(--ease),background-color 140ms ease,color 140ms ease}
+ body:not(.still) button:enabled:active{transform:scale(.965)}
+ body:not(.still) nav button.on svg{animation:axisTool 215ms var(--ease)}
+ body:not(.still) :is(header,nav,#strip,#actions,footer){transition:opacity 140ms ease}
+ body:not(.still) #busy progress::-webkit-progress-value{transition:width 130ms ease-out}
+ body:not(.still) .hasThumb img{animation:axisEnter 165ms var(--ease)}
+}

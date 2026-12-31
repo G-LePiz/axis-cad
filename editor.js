@@ -295,6 +295,7 @@ function settleMeasurementInput(){
  if(gesture?.kind==='dimension')resetGesture()
 }
 function resetGesture(){
+ document.body.classList.remove("quietPan")
  discardPreview()
  hideLens();gesture=null;touches.clear();finishTap(false)
  if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
@@ -326,6 +327,7 @@ document.addEventListener('pointerdown',e=>{
 window.addEventListener('blur',resetGesture)
 c.oncontextmenu=e=>e.preventDefault()
 c.onpointerdown=e=>{
+ stage.querySelectorAll(".measureTrace").forEach(el=>el.remove())
  if(e.button!==0)return
  const id=e.pointerId,p=local(e)
  c.setPointerCapture(id)
@@ -703,11 +705,22 @@ function clearThumbRows(root){
  root.querySelectorAll('[data-thumb]').forEach(el=>thumbObserver.unobserve(el))
  root.replaceChildren()
 }
+function rememberPreview(badge){
+ const image=badge.querySelector('img')
+ if(!image||!deskState.motion||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const rect=image.getBoundingClientRect(),copy=image.cloneNode()
+ copy.className='openingTile'
+ copy.style.cssText='position:fixed;pointer-events:none;z-index:19;object-fit:contain;left:'+rect.left+'px;top:'+rect.top+'px;width:'+rect.width+'px;height:'+rect.height+'px'
+ document.body.append(copy)
+ const a=copy.animate([{opacity:1},{opacity:0,transform:'translate('+(innerWidth/2-rect.left-rect.width/2)+'px,'+(innerHeight/2-rect.top-rect.height/2)+'px) scale(1.8)'}],{duration:220,easing:'ease-out'})
+ a.onfinish=a.oncancel=()=>copy.remove()
+}
 function showFileHome(){
  homeFormat=''
  fileHome.hidden=false
  clearThumbRows(homeList)
  const files=JSON.parse(Device.recentFiles()).filter(item=>/\.(dwg|skp)$/i.test(item.name))
+ recentCount.textContent=files.length
  for(const item of files){
   const format=item.name.slice(-3).toLowerCase()
   const row=document.createElement('button')
@@ -720,7 +733,7 @@ function showFileHome(){
   meta.textContent=new Date(item.time).toLocaleDateString('ko-KR')+'  ·  '+(item.size/1e6).toFixed(1)+' MB'
   name.append(meta)
   row.append(badge,name)
-  row.onclick=()=>pickHomeFile(format,item.uri)
+  row.onclick=()=>{rememberPreview(badge);pickHomeFile(format,item.uri)}
   homeList.append(row)
   watchThumb(badge,item.uri)
  }
@@ -746,7 +759,7 @@ function closeLibrary(){
 }
 function openLibrary(format){
  libraryFormat=format
- library.hidden=false
+ library.hidden=false;library.scrollTop=0
  libraryTitle.textContent=format.toUpperCase()+' 파일'
  librarySearch.value=''
  refreshLibrary()
@@ -757,6 +770,7 @@ function refreshLibrary(){
  clearThumbRows(libraryRows)
  libraryMore.hidden=true
  const allowed=Device.hasStorage()
+ fileOptions.hidden=!allowed
  libraryPermission.hidden=allowed
  librarySearch.hidden=!allowed
  librarySearch.disabled=true
@@ -767,7 +781,7 @@ function libraryBatch(request,files,done){
  if(request!==libraryRequest||!libraryFormat)return
  libraryFiles.push(...files)
  if(!done){libraryStatus.textContent=libraryFiles.length+'개 찾음 · 검색 중…';return}
- libraryFiles.sort((a,b)=>b[3]-a[3])
+ sortFiles()
  librarySearch.disabled=false
  filterLibrary()
 }
@@ -776,7 +790,7 @@ function filterLibrary(){
  libraryMatches=libraryFiles.filter(([name,path])=>!query||name.toLowerCase().includes(query)||path.toLowerCase().includes(query))
  clearThumbRows(libraryRows)
  libraryShown=0
- libraryStatus.textContent=libraryMatches.length?libraryMatches.length+'개 · 최근 수정순':'일치하는 파일이 없어요.'
+ libraryStatus.textContent=libraryMatches.length?libraryMatches.length+'개':'일치하는 파일이 없어요.'
  appendLibrary()
 }
 function appendLibrary(){
@@ -792,7 +806,7 @@ function appendLibrary(){
   const meta=document.createElement('small')
   meta.textContent=path+' · '+(size/1e6).toFixed(1)+' MB · '+new Date(time).toLocaleDateString('ko-KR')
   label.append(meta)
-  row.onclick=()=>pickHomeFile(libraryFormat,uri)
+  row.onclick=()=>{rememberPreview(badge);pickHomeFile(libraryFormat,uri)}
   libraryRows.append(row)
   libraryShown++
  }
@@ -804,3 +818,50 @@ libraryGrant.onclick=()=>Device.allowStorage()
 libraryManual.onclick=()=>pickHomeFile(libraryFormat)
 librarySearch.oninput=filterLibrary
 libraryMore.onclick=appendLibrary
+
+// Compact and expanded layouts share one set of controls and one drawing surface.
+function updateFileView(){
+ for(const [list,button] of [[homeList,recentView],[libraryRows,fileView]]){
+  list.classList.toggle('tilesView',deskState.grid)
+  button.replaceChildren(menuIcon(deskState.grid?'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10':'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'))
+  button.append(deskState.grid?'목록':'격자')
+ }
+}
+function sortFiles(){
+ const collate=new Intl.Collator('ko',{numeric:true,sensitivity:'base'})
+ libraryFiles.sort((a,b)=>(deskState.order===2?b[2]-a[2]:deskState.order===0?b[3]-a[3]:0)||collate.compare(a[0],b[0]))
+}
+fileOrder.selectedIndex=deskState.order
+fileOrder.onchange=()=>{deskState.order=fileOrder.selectedIndex;sortFiles();filterLibrary();applyDesk()}
+recentView.onclick=fileView.onclick=()=>{deskState.grid=!deskState.grid;updateFileView();applyDesk()}
+updateFileView()
+railSize.oninput=()=>document.body.style.setProperty('--rail',railSize.value+'px')
+railSize.onchange=()=>{deskState.width=+railSize.value;applyDesk()}
+let noticeTimer,chromeTimer
+function measureNotice(text){
+ clearTimeout(noticeTimer)
+ measureToast.textContent=text
+ measureToast.hidden=false
+ if(deskState.motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+  measureToast.getAnimations().forEach(a=>a.cancel())
+  measureToast.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none',offset:.14},{opacity:1,offset:.82},{opacity:0}],{duration:1300})
+ }
+ noticeTimer=setTimeout(()=>measureToast.hidden=true,1290)
+ pulse()
+}
+function restoreChrome(){
+ clearTimeout(chromeTimer)
+ document.body.classList.remove('quietPan')
+}
+c.addEventListener('pointermove',()=>{
+ if(!deskState.autoHide||!touches.size||!['pan','multi'].includes(gesture?.kind))return
+ clearTimeout(chromeTimer)
+ if(!document.body.classList.contains('quietPan'))document.body.classList.add('quietPan')
+})
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(ev,()=>{
+ if(document.body.classList.contains('quietPan')&&!touches.size)chromeTimer=setTimeout(restoreChrome,260)
+})
+window.addEventListener('blur',restoreChrome)
+document.addEventListener('click',e=>{
+ if(e.target.closest('#bar button,#actions button,#homeDwg,#homeSkp,#fileView,#recentView'))pulse()
+})

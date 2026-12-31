@@ -195,6 +195,7 @@ function stepMeasure(redo){
  }else{
   const r=measuredNow.pop()
   if(!r)return
+  traceMeasure(r,true)
   records.splice(records.indexOf(r),1)
   measureFuture.push({record:r})
   active=null
@@ -202,6 +203,8 @@ function stepMeasure(redo){
  dimAdjust=false;snapChoices=[];hover=null
  if(mode==='연속 길이')updateChainLayout()
  draw();keep()
+ if(redo&&entry.record)traceMeasure(entry.record)
+ measureNotice(redo?'다시 실행':'되돌리기')
  say((redo?'다시 실행':'되돌리기')+' · 측정 기록 '+records.length+'개')
 }
 function record(data){
@@ -210,7 +213,7 @@ function record(data){
  else if(linearModes.includes(r.type))captureDimensionLayout(r)
  r.pin=true;measureFuture.length=0;measuredNow.push(r)
  records.push(r);select(mode);active=r
- draw();say(mode+' '+describe(r));keep()
+ draw();say(mode+' '+describe(r));keep();traceMeasure(r);measureNotice(describe(r))
 }
 function pickObject(raw){
  let i=near(raw,false),o=rows[i]
@@ -475,4 +478,22 @@ glyphs.push('M3 4v16M21 4v16M2 16h20M1 18l4-4m14 4 4-4M9 9h6','M4 3h11l5 5v13H4z
 function addGlyph(el,i){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d',glyphs[i]);svg.append(path);el.prepend(svg)
+}
+
+// Animate one lightweight stroke, never a second copy of the model canvas.
+const dimensionLocations=new WeakMap()
+function traceMeasure(r,undoing=false){
+ if(!r||!deskState.motion||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const mid=dimensionLocations.get(r)
+ if(!mid||!r.pin)return
+ const i=r.points.length-1
+ const f=dimensionFrame(r.points[i-1],r.points[i])
+ if(!f||f.span>3*Math.max(W,H))return
+ const line=document.createElement('div')
+ line.className='measureTrace'
+ line.style.cssText='position:absolute;pointer-events:none;height:2px;left:'+(mid[0]-f.span/2)+'px;top:'+(mid[1]-1)+'px;width:'+f.span+'px;background:'+dimensionStyle.color
+ stage.append(line)
+ const rot='rotate('+angle(f.u)+'rad)'
+ const animation=line.animate([{opacity:0,transform:rot+' scaleX(.04)'},{opacity:1,transform:rot}],{duration:undoing?140:190,direction:undoing?'reverse':'normal',easing:'ease-out'})
+ animation.onfinish=animation.oncancel=()=>line.remove()
 }

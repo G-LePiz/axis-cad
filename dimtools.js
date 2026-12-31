@@ -40,6 +40,7 @@ function renderDimensions(r,occupied){
  for(let i=1;i<points.length;i++){
  const a=points[i-1],b=points[i]
  const pos=distanceDimension(a,b,occupied,record.offsets?.[i-1],record.dimLayout,i-1)
+ if(i===points.length-1&&pos)dimensionLocations.set(r,pos)
  if(adjust&&pos)dimGrips.push({pos,segment:i-1,angle:angle(sub(screen(b),screen(a)))})
  }
  if(adjust){
