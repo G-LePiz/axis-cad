@@ -118,7 +118,7 @@ function zoom(f,p=[W/2,H/2],q=p){
  if(f!==1||dist(p,q)>.01)autoFit=false;let z=Math.max(1e-10,Math.min(1e10,k*f));[x,y]=add(q,mul(sub([x,y],p),z/k));k=z;if(touches.size)movingView();else requestDraw()}
 const tools=[['이동'],['선','원','사각형','문자','폴리선','블록 삽입'],['옮기기','복사','회전','자르기','삭제','영역 선택','그립 편집','객체 속성','붙여넣기',...Object.keys(editHints),'다시 실행'],kinds]
 function select(m,repaint=true){
- if(!['거리','수평','수직','배치 거리'].includes(m)||correction)resetAutoArea()
+ if(!['거리','수평','수직','배치 거리','배치 수평','배치 수직'].includes(m)||correction)resetAutoArea()
  if(planPick)finishPlanPick(null)
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
  if(placing){placing.bitmap.close();placing=null}
@@ -169,8 +169,8 @@ undo.onclick=()=>{
  stepMeasure(false)
  }else if(mode==='폴리선'&&pts.length){pts.pop();draw()}else if(pts.length||sel>=0)select(mode);else back(false)
 }
-finish.onclick=()=>mode==='폴리선'?finishPoly():['영역 선택','다중 선택'].includes(mode)?editFinish():finishMeasure()
-logBtn.onclick=listResults
+finish.onclick=()=>paper?finishSheetPath():mode==='폴리선'?finishPoly():['영역 선택','다중 선택'].includes(mode)?editFinish():finishMeasure()
+logBtn.onclick=()=>paper?sheetResults():listResults()
 function layers(){
  let names=[...new Set(['0',layer,...studioLayers,...rows.map(o=>o.l)])]
  let opts=names.map(l=>(hidden.has(l)?'○ ':'● ')+l)
@@ -305,7 +305,7 @@ function resetGesture(){
  hideLens();gesture=null;touches.clear();finishTap(false)
  if(motionPad||c.style.transform||mode==='손그림'||mode==='형광펜')requestDraw()
 }
-function sheetTool(m){return m==='배치 거리'||m==='배치 면적'}
+function sheetTool(m){return m.startsWith('배치 ')&&sheetKinds.includes(m.slice(3))}
 function usesMagnet(){
  return !planPick&&(paper?sheetTool(mode):kinds.includes(mode)&&!['객체','폐합 면적','자동 면적','일괄 선'].includes(mode))
 }
@@ -321,7 +321,7 @@ function showLens(){
  if(magnetic)snapName=hit?.name||''
  else if(!kinds.includes(mode))snapName=hover===raw?'':'스냅'
  let live=paper?'':liveValue(hover)
- if(paperStart&&hit?.v)live=mode==='배치 면적'?rectText(paperStart.point,hit.q):len(dist(paperStart.point,hit.q))
+ if(paperStart&&hit?.v)live=sheetLive(hit.q)
  if(mode==='직사각형 면적'&&pts.length)live=rectText(pts[0],hover)
   showSegment(hover)
  liveMeasure.hidden=!live;liveMeasure.textContent=live

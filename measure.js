@@ -18,7 +18,7 @@ function describe(r){
  if(r.angle!=null)parts.push(number(r.angle)+'°')
  if(r.radius!=null)parts.push('반지름 '+len(r.radius),'지름 '+len(2*r.radius))
  if(r.type==='좌표')parts.push('X '+number(r.points[0][0])+'  Y '+number(r.points[0][1]))
- if(r.height!=null)parts.push('순면적 '+number(netWall(r))+' ㎡')
+ if(r.height!=null)parts.push('순면적 '+netWall(r).toFixed(2)+' ㎡')
  if(units&&Number.isFinite(r.actualMM)&&r.length!=null)parts.push(deltaMM(r))
  if(r.similar)parts.push('같은 층·규격 '+r.similar+'개')
  if(r.layer)parts.push('레이어 '+r.layer)
@@ -380,7 +380,8 @@ function measureTap(raw,p,exact,choices){
 }
 function measureMenu(){
  const options=[...kinds.slice(0,4),'직사각형 면적','자동 면적','치수로 면적',autoAreaLabel(),'물량 산출',...kinds.slice(4,-2),'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
- menu('측정',options,t=>{
+ menu('측정 도구',options,t=>{
+ if(paper&&dispatchSheetTool(t))return
  if(t===autoAreaLabel())return toggleAutoArea()
  if(t==='치수로 면적')return pairRoom()
  if(t==='물량 산출')return takeoff()
@@ -392,7 +393,7 @@ function measureMenu(){
  if(t==='벽체 내역'){
  const walls=records.filter(r=>r.height)
  if(!walls.length)return say('벽체 측정 후 개구부 규격을 입력하세요')
- const names=walls.map((r,i)=>(i+1)+'. '+r.name+' · '+number(netWall(r))+' ㎡')
+ const names=walls.map((r,i)=>(i+1)+'. '+r.name+' · '+netWall(r).toFixed(2)+' ㎡')
  return menu('문·창 자동 차감',names,t=>enterOpenings(walls[names.indexOf(t)]),'벽체를 선택하고 문·창 규격을 입력하세요. 기존 차감값을 대체합니다.')
  }
  if(t==='스냅')return snapMenu()
@@ -401,7 +402,7 @@ function measureMenu(){
  if(t==='CSV 저장')return exportLog()
  if(t==='통계')return stats()
  listResults()
- },(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개')
+ },(paper?paper.name+' · 같은 뷰에서 측정 · 기록 '+paperMarks.length+'개':(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개'))
  panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<9?3:i-5))
 }
 function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
@@ -487,11 +488,11 @@ function stats(){
 function openingLabel(r){
  return Array.isArray(r.openings)?r.openings.filter(Array.isArray).map(a=>a.join('×')).join(' / '):''
 }
-function csvText(){
+function csvText(list=records){
  const number=n=>Number(n.toFixed(digits))
  let header=['번호','도구','명칭','길이','둘레','면적(부호 포함)','길이 단위','면적 단위','평','각도','반지름','높이(m)','개구부(㎡)','벽체 순면적(㎡)','X(원본)','Y(원본)','레이어','구간별 길이','메모','mm/도면단위','같은 레이어·규격 수','개구부 규격(mm × mm × 개)','벽체 총면적(㎡)','실측(mm)','실측 − 설계(mm)']
  let L=n=>n==null?'':number(n*(units||1)/(units&&meters?1000:1))
- let data=records.map((r,i)=>{
+ let data=list.map((r,i)=>{
  let a=r.area==null?null:r.area*(r.minus?-1:1)*(units?units**2/1e6:1)
  return [i+1,r.type,r.name,L(r.length),L(r.perimeter),a==null?'':number(a),units?(meters?'m':'mm'):'도면 단위',units?'㎡':'제곱 도면 단위',units&&a!=null?number(a*.3025):'',r.angle==null?'':number(r.angle),L(r.radius),r.height,r.opening,r.height?number(netWall(r)):'',...r.points[0],r.layer,r.segments?.map(L).join(' / '),r.note,units||'',r.similar,openingLabel(r),r.height?number(r.length*units*r.height/1000):'',r.actualMM,units&&Number.isFinite(r.actualMM)?fmt(r.actualMM-r.length*units):'']
  })
@@ -534,7 +535,7 @@ function measureOverlay(){
  g.stroke()
  let center=mul(v.reduce((a,b)=>add(a,b),[0,0]),1/v.length)
  if(r.type==='좌표'){g.fillStyle='#56f4d3';g.fillRect(...sub(screen(center),[3,3]),6,6)}
- badge(r.area!=null?describe(r):r.height?number(netWall(r))+' ㎡':describe(r).split(' · ')[0],center)
+ badge(r.area!=null?describe(r):r.height?netWall(r).toFixed(2)+' ㎡':describe(r).split(' · ')[0],center)
  }
  if(mode==='일괄 선')for(let i of batch){let o=rows[i];guidePath([o.p,o.q]);g.stroke();badge(len(dist(o.p,o.q)),mul(add(o.p,o.q),.5))}
  if(mode==='면적'&&pts.length>=3){guidePath(pts,true);g.fillStyle='#47e4c632';g.fill();const live=pts.length<=300&&polygon(pts);if(live)badge(areaText(live.area),pts.at(-1))}
@@ -680,11 +681,11 @@ function findRoom(p){
  menu('닫힌 직선 경계 없음',['다각형으로 측정','다시 선택'],t=>{if(t==='다각형으로 측정')select('면적')},'틈이나 분기점이 있으면 모서리를 직접 선택하세요.')
 }
 
-function takeoffRows(loss){
+function takeoffRows(loss,list=records){
  const data=[['공간','구분','면적 ㎡','평','둘레·길이 m','로스율 %','필요량 ㎡']]
  for(const wall of [false,true]){
   let net=0,count=0
-  for(const r of records){
+  for(const r of list){
    if(wall?!r.height:r.area==null)continue
    const a=wall?netWall(r):r.area*(r.minus?-1:1)*units**2/1e6
    net+=a;count++
@@ -695,13 +696,13 @@ function takeoffRows(loss){
  return data
 }
 function takeoff(loss=10){
- if(!units)return menu('도면 단위 확인',['축척 설정'],scaleMenu,'실제 길이를 먼저 설정하세요.')
- const data=takeoffRows(loss),totals=data.filter(r=>r[1]==='합계')
+ if(!units)return menu('도면 단위 확인',['축척 설정'],()=>paper?modelToolFromView('축척',scaleMenu):scaleMenu(),'실제 길이를 먼저 설정하세요.')
+ const data=takeoffRows(loss,paper?sheetRecords():records),totals=data.filter(r=>r[1]==='합계')
  if(!totals.length)return say('면적 또는 벽체를 먼저 측정하세요')
  const labels=totals.map(([name,,a,p])=>name+' '+a.toFixed(2)+' ㎡ · '+p.toFixed(2)+'평 → 필요량 '+(a*(1+loss/100)).toFixed(2)+' ㎡')
  const rates=[0,5,10,15].map(n=>(n===loss?'✓ ':'')+n+'%')
  menu('물량 산출 · 로스율 '+loss+'%',[...rates,'기록 수정·공제','엑셀 저장'],t=>{
-  if(t==='기록 수정·공제')return listResults()
+  if(t==='기록 수정·공제')return paper?sheetResults():listResults()
   if(t==='엑셀 저장'){
    if(totals.some(r=>r[2]<0))return say('공제 면적이 합계보다 큽니다')
    return saveBytes('xlsx',roomWorkbook(data))
@@ -735,8 +736,9 @@ function setMagnet(change){
  snapMenu()
 }
 function projectMagnet(q,base){
- if(!base||correction||!['거리','배치 거리','수평','수직'].includes(mode))return q
- const axis=['수평','수직'].includes(mode)?mode:magnet.axis
+ const tool=paper?mode.slice(3):mode
+ if(!base||correction||!['거리','수평','수직'].includes(tool))return q
+ const axis=['수평','수직'].includes(tool)?tool:magnet.axis
  const [dx,dy]=sub(q,base).map(Math.abs)
  if(axis==='수평'||axis==='자동'&&dy<=dx*Math.tan(Math.PI/36))return [q[0],base[1]]
  if(axis==='수직'||axis==='자동'&&dx<=dy*Math.tan(Math.PI/36))return [base[0],q[1]]

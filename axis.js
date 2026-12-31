@@ -57,28 +57,21 @@ function hatchChoice(){
  hatchMode=['기본','옅게','윤곽만','해치를 뒤로'].indexOf(t);showFills=true;cacheRows=null;if(paper)paper.index=null;dropSheet();draw();say('해치 · '+t)
  },'현재 '+['기본','옅게','윤곽만','해치를 뒤로'][hatchMode]+' · 해치의 뷰나 축척 정보를 읽지 못하면 해치를 뒤로 보냅니다. 기본을 누르면 객체 정렬 순서로 돌아갑니다.')
 }
-function measureFromSheet(){
- if(!paper)return measureMenu()
- const views=paper.views.filter(v=>v.width>0&&v.height>0&&v.viewHeight>0)
- const labels=views.map(v=>'뷰 '+v.viewportId+' 측정')
- menu('측정 위치',['배치에서 거리 측정','배치에서 면적 측정',autoAreaLabel(),'치수 표시','스냅','모델에서 면적 측정','모델 전체',...labels],t=>{
- if(t===autoAreaLabel())return toggleAutoArea()
- if(t==='치수 표시')return dimSettings()
- if(t==='스냅')return snapMenu()
- if(t==='배치에서 면적 측정'){select('배치 면적');return say('같은 뷰 안의 대각선 두 모서리 · 배치 기록 전용')}
- if(t==='배치에서 거리 측정'){
- select('배치 거리');return say('같은 뷰 안에서 두 점을 선택하세요 · 모델 길이 기준')
- }
- if(t==='모델에서 면적 측정'){changeSpace(null);return select('직사각형 면적')}
- const v=views[labels.indexOf(t)]
- if(v){
- const {cx,cy,width,height}=viewportModel(v)
- modelView={autoFit:false,overview:false,k:.91*Math.min(W/width,H/height),x:0,y:0}
- modelView.x=-cx*modelView.k;modelView.y=cy*modelView.k
- }else modelView={autoFit:true,overview:false}
- changeSpace(null)
- measureMenu()
- },'배치 거리는 같은 뷰의 두 점을 모델 좌표로 환산합니다. 다른 측정 도구는 모델에서 이용하세요.')
+function measureFromSheet(){measureMenu()}
+function modelToolFromView(tool,run){
+ const views=paper.views.filter(visibleViewport)
+ const labels=views.map(v=>'뷰 '+v.viewportId+' 모델 열기')
+ menu(tool+' · 모델에서 사용',['모델 전체 열기',...labels,'측정 도구로 돌아가기'],t=>{
+  if(t==='측정 도구로 돌아가기')return measureMenu()
+  const v=views[labels.indexOf(t)]
+  if(v){
+   const {cx,cy,width,height}=viewportModel(v)
+   const scale=.91*Math.min(W/width,H/height)
+   modelView={autoFit:false,overview:false,k:scale,x:-cx*scale,y:cy*scale}
+  }else modelView={autoFit:true,overview:false}
+  changeSpace(null)
+  run()
+ },'원본 객체나 도면 단위가 필요한 기능입니다. 이동하면 모델에 기록됩니다.')
 }
 sheetMeasure.onclick=measureFromSheet
 sheetPick.onclick=spaceMenu

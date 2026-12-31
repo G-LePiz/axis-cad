@@ -169,7 +169,7 @@ function dimensionDXF(list){
  })
 }
 function showSegment(q){
- const sheet=paperStart&&mode==='배치 거리'
+ const sheet=paperStart&&sheetTool(mode)
  const first=sheet?modelToSheet(paperStart.v,paperStart.point):pts.at(-1)
  if(!first||(!sheet&&!linearModes.includes(mode))||correction){liveSegment.hidden=true;return}
  const a=screen(first),b=screen(q)

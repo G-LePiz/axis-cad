@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.56.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.57.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))
@@ -116,7 +116,7 @@ function changeSpace(s){
  paperFuture=[];paperStart=null
  readPaperMarks()
  select('이동',false)
- if(paper){fit();say('배치 · 측정에서 뷰 안의 거리를 잴 수 있습니다')}
+ if(paper){fit();say('배치 · 측정 도구에서 같은 뷰 안의 점을 선택하세요')}
  else{
  autoFit=modelView.autoFit;overview=modelView.overview
  if(autoFit)fit(overview)
@@ -428,6 +428,12 @@ function paperTap(raw,exact,hit){
   if(hit.v!==v)return say('같은 뷰에서 다시 선택하세요')
   point=hit.q
  }
+ const tool=mode.slice(3)
+ if(!['거리','수평','수직','면적'].includes(tool))return appendSheetPoint(v,point,tool)
+ if(paperStart&&['수평','수직'].includes(tool)){
+  point=projectMagnet(point,paperStart.point)
+  if(!insideSheetView(v,point))return say('투영점이 뷰를 벗어납니다')
+ }
  if(!paperStart){
   if(areaDraft)resetAutoArea()
   paperStart={v,point,tool:mode};paperFuture=[];draw()
@@ -445,7 +451,7 @@ function paperTap(raw,exact,hit){
   }
  }
  const value=rect?rectText(paperStart.point,point):len(length)
- const mark={id:v.viewportId,a:paperStart.point,b:point,rect}
+ const mark={id:v.viewportId,a:paperStart.point,b:point,rect,type:rect?'직사각형 면적':tool}
  if(!rect){
   const frame=dimensionFrame(modelToSheet(v,mark.a),modelToSheet(v,point))
   g.save()
@@ -467,7 +473,9 @@ function readPaperMarks(){
  if(!paperMarkKey())return
  try{
   const data=JSON.parse(localStorage.getItem(paperMarkKey()))
-  if(Array.isArray(data))paperMarks=data.filter(o=>[o?.a,o?.b].every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))
+  const valid=p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)
+  if(Array.isArray(data))paperMarks=data.filter(o=>valid(o?.a)&&valid(o?.b)&&
+    (!o.path||Array.isArray(o.path)&&o.path.length>0&&o.path.length<=512&&o.path.every(valid)))
  }catch{}
 }
 function storePaperMarks(){
@@ -480,11 +488,15 @@ function stepPaper(redo){
   const item=paperFuture.pop()
   if(item.v){if(item.tool!==mode)return say('측정 도구가 변경되었습니다');paperStart=item}
   else paperMarks.push(item)
- }else if(!redo&&paperStart){paperFuture.push(paperStart);paperStart=null}
+ }else if(!redo&&paperStart){paperFuture.push(paperStart)
+ const points=paperStart.path?.slice(0,-1)
+ paperStart=points?.length?{...paperStart,path:points,point:points.at(-1)}:null}
  else if(!redo&&paperMarks.length)paperFuture.push(paperMarks.pop())
  draw();storePaperMarks();say('배치 측정 '+paperMarks.length+'개')
 }
 function paintPaperMarks(){
+ finish.hidden=!['배치 다각형','배치 연속 길이','배치 벽체'].includes(mode)
+ logBtn.hidden=!sheetTool(mode)
  measureSteps.hidden=!sheetTool(mode)
  measureUndo.disabled=!paperStart&&!paperMarks.length;measureRedo.disabled=!paperFuture.length
  g.save()
@@ -493,19 +505,172 @@ function paintPaperMarks(){
  for(const mark of paperMarks){
   const v=paper.views.find(v=>v.viewportId===mark.id)
   if(!v||!visibleViewport(v))continue
+  if(mark.path){paintSheetPath(v,mark);continue}
   const a=modelToSheet(v,mark.a),b=modelToSheet(v,mark.b)
   if(mark.rect){
    const [u,w]=mark.a,[r,t]=mark.b
    guidePath([mark.a,[r,w],mark.b,[u,t]].map(q=>modelToSheet(v,q)),true)
-   g.save();g.fillStyle='#47e4c633';g.fill();g.strokeStyle='#47e4c6';g.stroke();g.restore()
+   g.save();g.fillStyle=mark.minus?'#ff776533':'#47e4c633';g.fill();g.strokeStyle=mark.minus?'#ff7765':'#47e4c6';g.stroke();g.restore()
   }else{
    const layout={segments:[{unit:mark.unit,offset:mark.offset}]}
    distanceDimension(a,b,dimensionStyle.screen||!mark.unit?occupied:null,null,layout,0,dist(mark.a,mark.b))
    continue
   }
   for(const p of [a,b]){g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
-  g.save();badge(rectText(mark.a,mark.b),mul(add(a,b),.5));g.restore()
+  g.save();badge((mark.minus?'− ':'')+rectText(mark.a,mark.b),mul(add(a,b),.5));g.restore()
  }
+ if(paperStart?.path)paintSheetPath(paperStart.v,paperStart,true)
  if(paperStart){g.beginPath();g.arc(...screen(modelToSheet(paperStart.v,paperStart.point)),5,0,2*Math.PI);g.fill()}
  g.restore()
+}
+
+// Distances and path vertices are kept in the originating viewport's model coordinates.
+const sheetKinds=['거리','수평','수직','면적','다각형','연속 길이','벽체','각도','호 길이','좌표']
+function dispatchSheetTool(t){
+ const kind=t==='면적'?'다각형':t==='직사각형 면적'?'면적':t
+ if(sheetKinds.includes(kind)){
+  select('배치 '+kind)
+  say(t+' · 같은 뷰 · '+hints[t])
+ }else if(['일괄 선','자동 면적','객체','폐합 면적','블록 수량','축척'].includes(t)){
+  modelToolFromView(t,()=>t==='축척'?scaleMenu():t==='블록 수량'?inventoryMenu():select(t))
+ }else if(t==='결과 목록')sheetResults()
+ else if(t==='치수로 면적')sheetPair()
+ else if(t==='벽체 내역')sheetResults(true)
+ else if(t==='통계'){
+  const data=sheetRecords()
+  const length=sum(data.map(r=>r.length||0)),area=sum(data.map(r=>(r.minus?-1:1)*(r.area||0)))
+  menu(paper.name+' · 통계',['결과 목록','물량 산출'],v=>v==='결과 목록'?sheetResults():takeoff(),
+    '측정 '+data.length+'개 · 길이 '+len(length)+' · 순면적 '+areaText(area))
+ }else if(t==='CSV 저장'){
+  if(paperMarks.length)saveBytes('csv',new TextEncoder().encode(csvText(sheetRecords())))
+  else say('현재 배치에 측정 기록이 없습니다')
+ }else if(t==='치수 DXF')dimExport(sheetRecords())
+ else return false
+ return true
+}
+function insideSheetView(v,p){
+ const q=modelToSheet(v,p)
+ return pointInView(v,q)&&!paper.views.some(w=>w!==v&&pointInView(w,q))
+}
+function sheetLive(q){
+ const {point,path}=paperStart
+ if(mode==='배치 면적')return rectText(point,q)
+ if(path&&mode==='배치 다각형'&&path.length>=2){
+  const data=polygon([...path,q])
+  if(data)return areaText(data.area)
+ }
+ return len((path?sum(segments(path)):0)+dist(point,q))
+}
+function appendSheetPoint(v,p,kind){
+ const path=paperStart?.path||[]
+ if(kind==='다각형'&&path.length>=3&&dist(p,path[0])<1e-7)return finishSheetPath()
+ if(path.length&&dist(path.at(-1),p)<1e-8)return say('서로 다른 점을 선택하세요')
+ if(path.length>=512)return say('점 512개까지 선택할 수 있습니다')
+ if(areaDraft)resetAutoArea()
+ paperFuture=[]
+ paperStart={v,point:p,tool:mode,path:[...path,p]}
+ if(kind==='좌표'||(['각도','호 길이'].includes(kind)&&path.length===2))return finishSheetPath()
+ draw();say(kind+' · '+(path.length+1)+'점 · '+(['각도','호 길이'].includes(kind)?'다음 점 선택':'완료로 기록'))
+}
+function finishSheetPath(){
+ if(!paperStart?.path)return say('먼저 점을 선택하세요')
+ const {v,path}=paperStart,type=mode.slice(3),[a,b,c]=path
+ if(path.length<(type==='좌표'?1:['다각형','각도','호 길이'].includes(type)?3:2))return say('점을 더 선택하세요')
+ const mark={id:v.viewportId,a,b:path.at(-1),type,path}
+ if(type==='다각형'){
+  const data=polygon(path)
+  if(!data)return say('경계가 교차하거나 면적이 없습니다')
+  Object.assign(mark,data,{type:'면적'})
+ }else if(type==='각도'||type==='호 길이'){
+  const arc=type==='호 길이'?arcThrough(a,b,c):null
+  if(type==='호 길이'?!arc||!arc.points.every(q=>insideSheetView(v,q)):dist(a,c)<1e-8){
+   paperStart={...paperStart,point:b,path:[a,b]};draw();return say('같은 뷰 안에서 세 번째 점을 다시 선택하세요')
+  }
+  if(arc)Object.assign(mark,{length:arc.length,radius:arc.radius,path:arc.points})
+  else mark.angle=Math.acos(Math.cos(angle(sub(b,a))-angle(sub(c,a))))*180/Math.PI
+ }else if(type!=='좌표'){
+  mark.segments=segments(path);mark.length=sum(mark.segments)
+  if(type==='벽체'){
+   if(!units)return say('모델에서 도면 단위를 먼저 설정하세요')
+   const h=prompt('벽 높이 (m)','2.7')
+   if(h===null)return
+   mark.height=Number(h);mark.opening=0
+   if(!Number.isFinite(mark.height)||mark.height<=0)return say('벽 높이를 확인하세요')
+  }
+ }
+ saveSheetResult(mark)
+}
+function saveSheetResult(mark){
+ resetAutoArea()
+ paperMarks.push(mark);paperStart=null;paperFuture=[]
+ draw()
+ const value=describe(sheetRecord(mark))
+ say(mark.type+' · '+value);measureNotice(value);storePaperMarks()
+}
+function sheetRecord(m){
+ const type=m.type||(m.rect?'직사각형 면적':'거리')
+ const r={...m,type,name:m.name||'뷰 '+m.id+' · '+type,points:m.path||[m.a,m.b],pin:true,note:''}
+ if(m.rect){
+  const [x,y]=m.a,[u,w]=m.b
+  r.points=[m.a,[u,y],m.b,[x,w]]
+  r.area=Math.abs((u-x)*(w-y));r.perimeter=2*(Math.abs(u-x)+Math.abs(w-y))
+ }else if(!m.path)r.length=dist(m.a,m.b)
+ return r
+}
+function sheetRecords(){return paperMarks.map(sheetRecord)}
+function paintSheetPath(v,m,preview=false){
+ const points=m.path.map(q=>modelToSheet(v,q))
+ g.save()
+ const poly=m.type==='면적'||preview&&mode==='배치 다각형'
+ guidePath(m.type==='각도'?[points[1],points[0],points[2]]:points,poly)
+ g.strokeStyle=m.minus?'#ff7765':'#57f4d2'
+ if(poly){g.fillStyle=m.minus?'#ff776544':'#47e4c637';g.fill()}
+ g.stroke()
+ for(const p of points){if(m.type==='호 길이')break;g.beginPath();g.arc(...screen(p),3,0,2*Math.PI);g.fill()}
+ if(!preview){
+  if(poly)roomLabels({...m,points})
+  else badge(describe(sheetRecord(m)),points[Math.floor(points.length/2)])
+ }
+ g.restore()
+}
+function sheetResults(walls=false){
+ const marks=paperMarks.filter(m=>!walls||m.height)
+ if(!marks.length)return say(walls?'배치에서 벽체를 먼저 측정하세요':'현재 배치에 측정 기록이 없습니다')
+ const labels=marks.map((m,i)=>(i+1)+'. '+sheetRecord(m).name+' · '+describe(sheetRecord(m)))
+ menu(paper.name+' · 측정 기록',labels,label=>{
+  const m=marks[labels.indexOf(label)],r=sheetRecord(m)
+  if(walls){const wall=sheetRecord(m);enterOpenings(wall);m.opening=wall.opening;m.openings=wall.openings;active=null;draw();storePaperMarks();return}
+  menu(r.name,['위치 보기',...(r.area!=null?[m.minus?'면적 더하기':'면적 빼기']:[]),'삭제'],t=>{
+   if(t==='위치 보기'){
+    const v=paper.views.find(v=>v.viewportId===m.id)
+    if(!v)return say('원래 뷰를 찾을 수 없습니다')
+    const box=bounds()
+    for(const q of r.points){const [u,w]=modelToSheet(v,q);grow(box,u,w,u,w)}
+    if(r.type==='좌표'){x=W/2-box[0]*k;y=H/2+box[1]*k;autoFit=false;draw()}
+    else{autoFit=false;frameBox(box,.7);draw()}
+    return
+   }
+   if(t==='삭제'){
+    if(!confirm('이 배치 기록을 삭제할까요?'))return
+    paperMarks=paperMarks.filter(o=>o!==m)
+   }else m.minus=!m.minus
+   paperFuture=[];resetAutoArea();draw();storePaperMarks()
+  },describe(r))
+ })
+}
+function sheetPair(first){
+ const list=paperMarks.filter(m=>!m.path&&!m.rect&&(!first||m!==first&&m.id===first.id))
+ if(!list.length)return say('같은 뷰의 가로·세로 거리 기록이 필요합니다')
+ const labels=list.map((m,i)=>(i+1)+'. 뷰 '+m.id+' · '+len(dist(m.a,m.b)))
+ menu(first?'세로 치수 선택':'가로 치수 선택',labels,t=>{
+  const m=list[labels.indexOf(t)]
+  if(!first)return sheetPair(m)
+  if(Math.abs(first.a[1]-first.b[1])>dist(first.a,first.b)*.001||Math.abs(m.a[0]-m.b[0])>dist(m.a,m.b)*.001)return say('수평과 수직 치수를 차례로 선택하세요')
+  const v=paper.views.find(w=>w.viewportId===m.id)
+  const a=[first.a[0],m.a[1]],b=[first.b[0],m.b[1]]
+  if(!v||![a,b,[a[0],b[1]],[b[0],a[1]]].every(p=>insideSheetView(v,p)))return say('같은 뷰 안에서 선택하세요')
+  menu('영역 확인',['면적 저장','닫기'],action=>{
+   if(action==='면적 저장')saveSheetResult({type:'직사각형 면적',id:m.id,a,b,rect:true})
+  },rectText(a,b))
+ })
 }
