@@ -519,19 +519,36 @@ function local(e){
  const box=stage.getBoundingClientRect()
  return [e.clientX-box.left,e.clientY-box.top]
 }
+// Keep the lens near the finger, while the magnified image follows the snapped point.
+function lensPosition([u,v],[a,b]){
+ const gap=10,pad=5
+ const diameter=Math.min(lensSize,W-pad*2,H-pad*2,Math.max(u,W-u,v,H-v)-gap-pad)
+ if(diameter<=0)return
+ const r=diameter/2,edge=r+pad
+ const cx=Math.min(W-edge,Math.max(edge,u)),cy=Math.min(H-edge,Math.max(edge,v))
+ const side=u<W/2?1:-1
+ const choices=[[cx,v-r-gap],[u+side*(r+gap),cy],[u-side*(r+gap),cy],[cx,v+r+gap]]
+ const valid=choices.filter(([x,y])=>x>=edge&&x<=W-edge&&y>=edge&&y<=H-edge)
+ const [x,y]=valid.find(([x,y])=>Math.hypot(x-a,y-b)>=r+8)||valid[0]||[cx,cy]
+ return {x,y,r,diameter}
+}
 function lens(p){
- const l=loupe.getContext('2d'),[u,v]=p
+ const [a,b]=screen(hover),pos=lensPosition(p,[a,b])
+ if(!pos){loupe.hidden=lensLink.hidden=true;return}
+ const {x,y,r,diameter}=pos
  const color=({끝점:'#55f5d0',교차점:'#ffda57',중점:'#6caaff','직교 보정':'#ffb66b'})[snapName]||(snapName?'#7cdfff':'#bcc7d5')
- loupe.style.borderColor=color
- const diameter=Math.min(lensSize,W-8,H-8)
- loupe.style.width=loupe.style.height=diameter+'px'
+ const line=Math.hypot(x-a,y-b)-r
+ lensLink.hidden=line<=0
+ Object.assign(lensLink.style,{left:a+'px',top:b+'px',width:Math.max(0,line)+'px',borderColor:color,transform:'rotate('+Math.atan2(y-b,x-a)+'rad)'})
+ Object.assign(loupe.style,{boxSizing:'border-box',borderColor:color,width:diameter+'px',height:diameter+'px',left:x-r+'px',top:y-r+'px'})
  loupe.hidden=false
- loupe.style.left=Math.max(3,Math.min(W-diameter-3,u-diameter/2))+'px'
- loupe.style.top=(v>diameter+30?v-diameter-27:Math.min(H-diameter-3,v+26))+'px'
+ const pixels=Math.ceil(diameter*Math.min(3,devicePixelRatio))
+ if(loupe.width!==pixels)loupe.width=loupe.height=pixels
+ const l=loupe.getContext('2d'),span=Math.max(1,diameter-4)/lensZoom
+ l.setTransform(pixels/216,0,0,pixels/216,0,0)
  l.clearRect(0,0,216,216)
- const [a,b]=screen(hover)
- l.drawImage(c,(a-25)*c.width/W,(b-25)*c.height/H,50*c.width/W,50*c.height/H,0,0,216,216)
- l.fillStyle='#092635';l.fillRect(35,154,146,34);l.font='bold 22px system-ui';l.fillStyle=color;l.textAlign='center'
- l.fillText(snapName==='끝점'?'꼭짓점 고정':snapName||'자유',108,179,140)
+ l.drawImage(c,(a-span/2)*c.width/W,(b-span/2)*c.height/H,span*c.width/W,span*c.height/H,0,0,216,216)
+ l.fillStyle='#092635';l.fillRect(35,154,146,34);l.font='bold 19px system-ui';l.fillStyle=color;l.textAlign='center'
+ l.fillText((snapName==='끝점'?'꼭짓점 고정':snapName||'자유')+' · '+lensZoom+'×',108,178,140)
  l.strokeStyle=color;l.lineWidth=3;l.strokeRect(98,98,20,20)
 }

@@ -283,7 +283,7 @@ function finishTap(commit=true){
 function hideLens(){
  clearTimeout(holdTimer)
  cancelAnimationFrame(lensFrame);lensFrame=0
- hover=null;loupe.hidden=true;liveMeasure.hidden=true;liveSegment.hidden=true
+ hover=null;lensLink.hidden=true;loupe.hidden=true;liveMeasure.hidden=true;liveSegment.hidden=true
 }
 // Losing the pointer or starting a pinch cancels a provisional endpoint.
 function discardPreview(){
@@ -408,6 +408,7 @@ c.onpointerup=e=>{
  movePointer(e)
  if(!gesture)return
  const p=touches.get(e.pointerId),kind=gesture.kind
+ if(kind==='precision'&&lensFrame){cancelAnimationFrame(lensFrame);showLens()}
  touches.delete(e.pointerId);hideLens()
  if(touches.size)return
  const stroke=gesture.stroke,finished=gesture

@@ -1,5 +1,5 @@
 // Keep the saved record intact until the replacement point has been validated.
-let correction=null,lensSize=108
+let correction=null,lensSize=162,lensZoom=3
 const editableKinds=['거리','수평','수직','연속 길이','면적','벽체','각도','좌표']
 function beginCorrection(r,i){
  select(r.type)

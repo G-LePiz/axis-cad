@@ -25,7 +25,7 @@ function describe(r){
  return parts.join(' · ')
 }
 const netWall=r=>r.length*units/1000*r.height-r.opening
-function book(){return {records,dimensionStyle,lensSize,ratio,sourceUnit,digits,meters,snaps:[...enabled]}}
+function book(){return {records,dimensionStyle,lensSize,lensZoom,ratio,sourceUnit,digits,meters,snaps:[...enabled]}}
 function keep(){
  if(dirty||!bookKey)scheduleDraft()
  storeError=false
@@ -39,7 +39,7 @@ function keep(){
 function resetBook(unit,key='',saved=null){
  resetAutoArea()
  measuredNow.length=measureFuture.length=0
- lensSize=108;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(['끝점','교차점','수직점']);storeError=false
+ lensSize=162;lensZoom=3;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(['끝점','교차점','수직점']);storeError=false
  let d=saved
  try{if(key){let v=window.Device?Device.getBook(key):localStorage.getItem(key);if(v)d=JSON.parse(v)}}catch{storeError=true}
  if(d&&Array.isArray(d.records)){
@@ -47,7 +47,8 @@ function resetBook(unit,key='',saved=null){
  if(Number.isFinite(d.ratio)&&d.ratio>0)ratio=d.ratio
  if(Number.isFinite(d.sourceUnit)&&d.sourceUnit>=0)sourceUnit=d.sourceUnit
  if(Number.isInteger(d.digits)&&d.digits>=0&&d.digits<=6)digits=d.digits
- if([108,144,180].includes(d.lensSize))lensSize=d.lensSize
+ if([144,162,180].includes(d.lensSize))lensSize=d.lensSize
+ if([3,4,5].includes(d.lensZoom))lensZoom=d.lensZoom
  meters=!!d.meters
  if(Array.isArray(d.snaps))enabled=new Set(d.snaps.filter(s=>snapKinds.includes(s)))
  }
@@ -390,7 +391,11 @@ function measureMenu(){
  if(t==='치수 표시')return dimSettings()
  if(t==='치수 DXF')return menu('치수만 DXF 저장',['전체 거리 기록','고정 기록만'],v=>dimExport(v==='고정 기록만'?records.filter(r=>r.pin):records),'거리·수평·수직·연속 길이를 원래 도면 좌표에 정렬 치수로 저장합니다. 배경 도형은 포함하지 않습니다.')
  if(t==='블록 수량')return inventoryMenu()
- if(t==='돋보기')return menu('돋보기 크기',['기본 108','중간 144','크게 180'],t=>{lensSize=Number(t.split(' ')[1]);keep();say('돋보기 '+lensSize+' px')})
+ if(t==='돋보기')return menu('돋보기',['기본 162','작게 144','크게 180','3배','4배','5배'],choice=>{
+  if(choice.endsWith('배'))lensZoom=parseInt(choice)
+  else lensSize=Number(choice.split(' ')[1])
+  keep();say('돋보기 '+lensSize+' · '+lensZoom+'배')
+ },'크기 '+lensSize+' · 확대 '+lensZoom+'배 · 좁은 화면에서는 크기가 자동 조절됩니다.')
  if(t==='벽체 내역'){
  const walls=records.filter(r=>r.height)
  if(!walls.length)return say('벽체 측정 후 개구부 규격을 입력하세요')
@@ -837,7 +842,7 @@ function magneticHit(raw,hold=null){
  if(magnet.radius&&lock&&lock.v===v&&dist(lock.q,p)*scale<=magnet.radius+6&&
     (!name||dist(lock.q,p)*scale<=dist(q,p)*scale+6)){q=lock.q;name=lock.name}
  if(hold){
-  if(name&&(!lock||dist(lock.q,q)*scale>.5)&&(!hold.feedback||performance.now()-hold.feedback>100)){
+  if(name&&(!lock||lock.name!==name||dist(lock.q,q)*scale>.5)&&(!hold.feedback||performance.now()-hold.feedback>100)){
    pulse();hold.feedback=performance.now()
   }
   hold.lock=name?{q,name,v}:null
