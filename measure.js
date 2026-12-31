@@ -37,6 +37,7 @@ function keep(){
  }catch{storeError=true;dirty=true;say('기록 저장 실패 · JSON 사본을 저장하세요')}
 }
 function resetBook(unit,key='',saved=null){
+ resetAutoArea()
  measuredNow.length=measureFuture.length=0
  lensSize=108;bookKey=key;sourceUnit=unit;ratio=1;records=[];digits=3;meters=false;enabled=new Set(['끝점','교차점','수직점']);storeError=false
  let d=saved
@@ -247,6 +248,7 @@ function arcThrough(a,b,c){
 }
 const measuredNow=[],measureFuture=[]
 function stepMeasure(redo){
+ resetAutoArea()
  if(!kinds.includes(mode))return
  const entry=measureFuture.at(-1)
  if(redo){
@@ -279,7 +281,8 @@ function record(data){
  if(r.type==='연속 길이'&&chainLayout)r.dimLayout={...chainLayout,segments:chainLayout.segments.slice(0,r.points.length-1)}
  else if(linearModes.includes(r.type))captureDimensionLayout(r)
  r.pin=true;measureFuture.length=0;measuredNow.push(r)
- records.push(r);select(mode);active=r
+ records.push(r);select(mode,false);active=r
+ offerAutoArea(r,null)
  draw();say(mode+' '+describe(r));keep();traceMeasure(r);measureNotice(describe(r))
 }
 function pickObject(raw){
@@ -346,6 +349,7 @@ function finishMeasure(){
  record(r)
 }
 function measureTap(raw,p,exact,choices){
+ if(areaDraft)resetAutoArea()
  active=null;dimAdjust=false
  snapChoices=linearModes.includes(mode)&&!exact?(choices||collectSnaps(raw)):[]
  if(mode==='자동 면적')return findRoom(raw)
@@ -375,8 +379,9 @@ function measureTap(raw,p,exact,choices){
  record({length:dist(...pts)})
 }
 function measureMenu(){
- const options=[...kinds.slice(0,4),'직사각형 면적','자동 면적','치수로 면적','물량 산출',...kinds.slice(4,-2),'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
+ const options=[...kinds.slice(0,4),'직사각형 면적','자동 면적','치수로 면적',autoAreaLabel(),'물량 산출',...kinds.slice(4,-2),'축척','정밀도','스냅','결과 목록','통계','CSV 저장','블록 수량','돋보기','벽체 내역','치수 표시','치수 DXF']
  menu('측정',options,t=>{
+ if(t===autoAreaLabel())return toggleAutoArea()
  if(t==='치수로 면적')return pairRoom()
  if(t==='물량 산출')return takeoff()
  if(kinds.includes(t)){select(t);return}
@@ -397,7 +402,7 @@ function measureMenu(){
  if(t==='통계')return stats()
  listResults()
  },(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개')
- panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<8?3:i-4))
+ panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<9?3:i-5))
 }
 function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
 function scaleMenu(){
@@ -790,4 +795,88 @@ function commitMagnet(raw,hit,held=false){
  if(hit.alternatives.length<2)return apply(hit)
  const labels=hit.alternatives.map((h,i)=>(i+1)+' · '+(h.name||'자유')+' '+h.q.map(fmt).join(', '))
  menu('스냅 후보',labels,t=>apply(hit.alternatives[labels.indexOf(t)]),'모델 좌표 기준 · 첫 번째가 추천점입니다.')
+}
+
+// Only two consecutive measurements in the same drawing and viewport may form a draft.
+let areaEnabled=true,areaEdge=null,areaDraft=null
+try{areaEnabled=localStorage.getItem('axisAutoArea')!=='0'}catch{}
+const areaPanel=document.getElementById('areaPreview')
+function autoAreaLabel(){return '가로×세로 '+(areaEnabled?'ON':'OFF')}
+function resetAutoArea(){
+ areaEdge=areaDraft=null
+ areaPanel.hidden=true
+}
+function toggleAutoArea(){
+ areaEnabled=!areaEnabled
+ try{localStorage.setItem('axisAutoArea',areaEnabled?'1':'0')}catch{}
+ resetAutoArea();draw();say(autoAreaLabel())
+}
+function offerAutoArea(entry,view){
+ const prior=areaEdge
+ resetAutoArea()
+ if(!areaEnabled||!(units>0)||(view?entry.rect:!['거리','수평','수직'].includes(entry.type)))return
+ const [a,b]=view?[entry.a,entry.b]:entry.points
+ const dx=Math.abs(a[0]-b[0]),dy=Math.abs(a[1]-b[1])
+ if(!Math.max(dx,dy)||Math.min(dx,dy)>Math.max(dx,dy)*Math.tan(Math.PI/36))return
+ const edge=areaEdge={view,entry,a,b,h:dx>dy,units}
+ const list=view?paperMarks:records
+ if(!prior||prior.view!==view||prior.h===edge.h||prior.units!==units||list.at(-2)!==prior.entry)return
+ const [u,v]=edge.h?[edge,prior]:[prior,edge]
+ const x0=Math.min(u.a[0],u.b[0]),x1=Math.max(u.a[0],u.b[0])
+ const y0=Math.min(v.a[1],v.b[1]),y1=Math.max(v.a[1],v.b[1])
+ const w=x1-x0,h=y1-y0
+ // Allow a small gap at a wall corner, but reject distant and unrelated dimensions.
+ const margin=.15*Math.min(w,h)
+ const cx=(v.a[0]+v.b[0])/2,cy=(u.a[1]+u.b[1])/2
+ if(cx<x0-margin||cx>x1+margin||cy<y0-margin||cy>y1+margin)return
+ const points=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]
+ const outline=view?points.map(q=>modelToSheet(view,q)):points
+ if(view&&outline.some(q=>!pointInView(view,q)||paper.views.some(other=>other!==view&&pointInView(other,q))))return
+ areaDraft={view,points,outline,w,h,units,entry,prior:prior.entry}
+ const values=areaText(w*h).split(' · ')
+ const main=document.createElement('strong'),subValue=document.createElement('small')
+ main.textContent=values[0];subValue.textContent=values[1]
+ areaPanel.querySelector('b').replaceChildren(main,' · ',subValue)
+ areaPanel.querySelector('span').textContent='가로 '+len(w)+' × 세로 '+len(h)+'\n둘레 '+((w+h)*2*units/1000).toFixed(2)+' m'
+ areaPanel.querySelector('small').textContent=(view?'배치 면적':'자동 면적')+' · '+(dx*dy||prior.a[0]!==prior.b[0]&&prior.a[1]!==prior.b[1]?'축 투영 미리보기':'미리보기')
+ areaPanel.hidden=false
+ positionAreaPanel(true)
+}
+function positionAreaPanel(reveal){
+ const rail=document.querySelector('aside')
+ const wide=rail.offsetWidth>0&&rail.offsetHeight>0
+ const host=wide?rail:stage
+ if(areaPanel.parentElement!==host)host.prepend(areaPanel)
+ if(wide&&reveal)rail.scrollTop=0
+}
+function validAutoArea(){
+ const d=areaDraft
+ if(!d)return false
+ const list=d.view?paperMarks:records
+ return d.units===units&&list.at(-1)===d.entry&&list.at(-2)===d.prior&&(!paper?!d.view:paper.views.includes(d.view))
+}
+function paintAutoArea(){
+ if(!areaDraft)return
+ if(!validAutoArea())return resetAutoArea()
+ positionAreaPanel(false)
+ const {outline,w,h}=areaDraft
+ g.save()
+ guidePath(outline,true)
+ g.fillStyle='#4ae8c836';g.fill()
+ g.strokeStyle='#58f1d2';g.lineWidth=2;g.setLineDash([7,4]);g.stroke()
+ badge(areaText(w*h),mul(add(outline[0],outline[2]),.5))
+ g.restore()
+}
+document.getElementById('areaDismiss').onclick=()=>{resetAutoArea();draw();say('거리 기록 유지 · 미리보기 닫힘')}
+document.getElementById('areaConfirm').onclick=()=>{
+ if(!validAutoArea()){resetAutoArea();return draw()}
+ const {points,view,w,h}=areaDraft
+ resetAutoArea()
+ if(view){
+  paperMarks.push({id:view.viewportId,a:points[0],b:points[2],rect:true})
+  paperFuture=[];draw();say('배치 면적 '+areaText(w*h));storePaperMarks()
+ }else{
+  saveRoom(points,true)
+  say('면적 저장 · '+areaText(w*h))
+ }
 }

@@ -13,7 +13,7 @@ function draw(){
  const moving=touches.size&&['pan','multi'].includes(gesture?.kind)
  const settled=!!(motionPad||c.style.transform)
  if(moving)telemetry.motionFull=(telemetry.motionFull||0)+1
- try{drawScene()}finally{telemetry.vectorAt=performance.now();telemetry.drawMs=performance.now()-start;telemetry.maxDraw=Math.max(telemetry.maxDraw||0,telemetry.drawMs)
+ try{drawScene();paintAutoArea()}finally{telemetry.vectorAt=performance.now();telemetry.drawMs=performance.now()-start;telemetry.maxDraw=Math.max(telemetry.maxDraw||0,telemetry.drawMs)
  if(moving)telemetry.moveMax=Math.max(telemetry.moveMax||0,telemetry.drawMs)
  else if(settled)telemetry.settleMax=Math.max(telemetry.settleMax||0,telemetry.drawMs)
  updateHud()}
@@ -118,6 +118,7 @@ function zoom(f,p=[W/2,H/2],q=p){
  if(f!==1||dist(p,q)>.01)autoFit=false;let z=Math.max(1e-10,Math.min(1e10,k*f));[x,y]=add(q,mul(sub([x,y],p),z/k));k=z;if(touches.size)movingView();else requestDraw()}
 const tools=[['이동'],['선','원','사각형','문자','폴리선','블록 삽입'],['옮기기','복사','회전','자르기','삭제','영역 선택','그립 편집','객체 속성','붙여넣기',...Object.keys(editHints),'다시 실행'],kinds]
 function select(m,repaint=true){
+ if(!['거리','수평','수직','배치 거리'].includes(m)||correction)resetAutoArea()
  if(planPick)finishPlanPick(null)
  reviewMark=null;dimAdjust=false;snapChoices=[];dimBtn.hidden=candidatesBtn.hidden=true;multiSet.clear();resetGesture();correction=null;marks=null
  if(placing){placing.bitmap.close();placing=null}

@@ -22,7 +22,7 @@ function classProtection(doc){
 }
 function diagnostic(){
  if(!project)return 'DWG 또는 DXF를 먼저 열어 주세요.'
- let lines=[label,'AXIS CAD 0.55.1',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
+ let lines=[label,'AXIS CAD 0.56.0',auxiliaryReport(project),...deviceDetails(),'','디코더 반환 코드 '+project.warning+' (0 이외는 원본과 대조 필요)','원본 블록 정의 '+project.definitions.length+'개 (공간 포함)','블록 안의 객체는 참조된 횟수만큼 집계합니다.','제외 수는 디코더가 반환한 객체 기준입니다.']
  lines.push('기본 화면 재사용 '+(telemetry.baseReuse||0)+'회 · 캐시 한도 '+Math.round(rasterBudget()*4/1048576)+' MiB')
  if(project.warning)lines.push('경고 해석 · '+warningText(project.warning),'코드만으로는 원인 객체를 특정할 수 없습니다.')
  lines.push('대체 표시 대상 글꼴 (도면 스타일 기준) · '+(project.fonts.join(', ')||'지정 없음'))
@@ -105,6 +105,7 @@ function frameBox(box,factor=.91){
  k=factor*Math.min(W/(r-l||1),H/(t-b||1));x=(W-(r+l)*k)/2;y=(H+(b+t)*k)/2
 }
 function changeSpace(s){
+ resetAutoArea()
  if(paper===s){if(paper)fit();return}
  if(!paper)modelView={x:x-W/2,y:y-H/2,k,autoFit,overview}
  dropSheet()
@@ -428,6 +429,7 @@ function paperTap(raw,exact,hit){
   point=hit.q
  }
  if(!paperStart){
+  if(areaDraft)resetAutoArea()
   paperStart={v,point,tool:mode};paperFuture=[];draw()
   return say('뷰 '+v.viewportId+' · 1 : '+fmt(v.viewHeight/v.height)+(snapped?' · 스냅':'')+' · 끝점 선택')
  }
@@ -454,6 +456,7 @@ function paperTap(raw,exact,hit){
   }finally{g.restore()}
  }
  paperMarks.push(mark)
+ offerAutoArea(mark,v)
  paperStart=null;paperFuture=[]
  draw();measureNotice(value);say('뷰 '+v.viewportId+' · '+value+(snapped?' · 스냅':''))
  storePaperMarks()
@@ -472,6 +475,7 @@ function storePaperMarks(){
  try{localStorage.setItem(paperMarkKey(),JSON.stringify(paperMarks))}catch{say('배치 측정 저장 공간이 부족합니다')}
 }
 function stepPaper(redo){
+ resetAutoArea()
  if(redo&&paperFuture.length){
   const item=paperFuture.pop()
   if(item.v){if(item.tool!==mode)return say('측정 도구가 변경되었습니다');paperStart=item}
