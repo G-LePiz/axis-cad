@@ -6,15 +6,30 @@ export function packScene(scene,materials,uvBudget=0){
   const image=scene.textures[index]?.axisImage
   if(image)mat.axisImage={...image,colorized:!!src.extras?.sketchup?.colorized}
  })
- const transfer=new Set()
+ const transfer=new Set(),pool=new Map()
+ // Equal definitions with different finishes can share immutable vertex data.
+ // A sampled signature is only a lookup hint. Verify every byte before reuse.
+ let saved=0
+ function share(a){
+  if(!a||a.byteLength<96)return a
+  const bytes=new Uint8Array(a.buffer,a.byteOffset,a.byteLength)
+  let h=0
+  for(let j=0;j<24;j++)h=(Math.imul(h,31)+bytes[Math.floor(j*bytes.length/24)])|0
+  const key=a.constructor.name+':'+bytes.length+':'+h,prior=pool.get(key)
+  if(!prior){if(pool.size<50000)pool.set(key,a);return a}
+  const b=new Uint8Array(prior.buffer,prior.byteOffset,prior.byteLength)
+  for(let i=0;i<b.length;i++)if(bytes[i]!==b[i])return a
+  if(a.buffer!==prior.buffer)saved+=bytes.length
+  return prior
+ }
  let bytes=0,instances=0
  function node(n){
   instances++
   return {matrix:n.matrix,name:n.name||n.definitionName,tag:n.ownLayer,id:n.meshResourceId,children:n.children.map(node)}
  }
  const resources=scene.meshResources.map(r=>[r.id,r.primitives.map(p=>{
-  const {positions,normals,materialIndex,axisTag}=p
-  const indices=positions.length/3<65536?new Uint16Array(p.indices):p.indices
+  const {materialIndex,axisTag}=p,positions=share(p.positions),normals=share(p.normals)
+  const indices=share(positions.length/3<65536?new Uint16Array(p.indices):p.indices)
   let uv
   if(materials[materialIndex]?.axisImage&&p.uvs){
    if(p.uvs.byteLength<=uvBudget){uv=p.uvs;uvBudget-=uv.byteLength}
@@ -27,7 +42,7 @@ export function packScene(scene,materials,uvBudget=0){
   return {uv,positions,normals,indices,materialIndex,axisTag}
  })])
  const root=node(scene.sceneHierarchy)
- return {direct:{resources,root,materials,dropped},transfer:Array.from(transfer),bytes,instances}
+ return {direct:{resources,root,materials,dropped,saved},transfer:Array.from(transfer),bytes,instances}
 }
 
 export function unpackScene(T,data){
@@ -54,17 +69,21 @@ function* buildScene(T,{resources,root,materials}){
   if(m.axisImage)material.userData.axisImage=m.axisImage
   return material
  })
- const defs=new Map(),flat=new Map()
+ const defs=new Map(),flat=new Map(),buffers=new WeakMap()
+ function attribute(array,n){
+  if(!buffers.has(array))buffers.set(array,new T.BufferAttribute(array,n))
+  return buffers.get(array)
+ }
  let count=0
  for(const [id,parts] of resources){
  defs.set(id,parts.map(p=>{
   const geo=new T.BufferGeometry()
-  geo.setAttribute('position',new T.BufferAttribute(p.positions,3))
-  geo.setAttribute('normal',new T.BufferAttribute(p.normals,3))
-  geo.setIndex(new T.BufferAttribute(p.indices,1))
+  geo.setAttribute('position',attribute(p.positions,3))
+  geo.setAttribute('normal',attribute(p.normals,3))
+  geo.setIndex(attribute(p.indices,1))
   geo.userData.axisTag=p.axisTag
   let mat=palette[p.materialIndex]
-  if(p.uv)geo.setAttribute('uv',new T.BufferAttribute(p.uv,2))
+  if(p.uv)geo.setAttribute('uv',attribute(p.uv,2))
   else if(mat.userData.axisImage){
    if(!flat.has(mat)){const fallback=mat.clone();delete fallback.userData.axisImage;flat.set(mat,fallback)}
    mat=flat.get(mat)

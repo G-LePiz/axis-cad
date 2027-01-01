@@ -36,7 +36,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.63.1 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 0.70.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -75,7 +75,7 @@ function open(file,textures=true,bypass=false){
  const wire=bar.querySelector('[data-mode=wire]')
  wire.setAttribute('aria-pressed','false')
  const available=window.Device?.drawingHeadroom?.()??null
- const tight=available!==null&&available<1024
+ let tight=available!==null&&available<1024,recovery=false
  const large=file.size>64*1024*1024
  if(large&&!bypass&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
  const skp=/\.skp$/i.test(file.name)
@@ -112,7 +112,15 @@ function open(file,textures=true,bypass=false){
  if(!live)return
  if(data.stage){watch();stage(data.stage);return}
  stopWorker()
- if(data.error){fail(data.error);return}
+ if(data.error){
+  if(skp&&data.recoverable&&!recovery){
+   recovery=true;textures=false;tight=true;cacheID='';materialStore=null
+   stage('자동 경량 복구 · 재질 이미지 제외 · 한 번만 재시도')
+   try{launch()}catch{fail('경량 판독기를 시작할 수 없습니다.')}
+   return
+  }
+  fail(data.error);return
+ }
  stage('3D 화면 구성 중')
  try{
  const manager=new T.LoadingManager()
@@ -141,6 +149,7 @@ function open(file,textures=true,bypass=false){
  model.traverse(m=>{if(m.isMesh)triangles+=((m.geometry.index||m.geometry.attributes.position).count/3)*(m.isInstancedMesh?m.count:1)})
  const radius=size.length()/2
  let camera=new T.OrthographicCamera(-1,1,1,-1,radius/10000,30*radius)
+ if(triangles>1500000||document.body.classList.contains("paired"))tight=true
  const canvas=document.createElement('canvas'),context=canvas.getContext('webgl2',{alpha:true,antialias:!tight})
  if(!context)return fail('이 기기에서는 WebGL 2를 사용할 수 없습니다. Android WebView를 확인하세요.')
  renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:!tight})
@@ -304,12 +313,15 @@ function open(file,textures=true,bypass=false){
    }
   }
   if(!live)return
+  launch()
+ }
+ function launch(){
   url=URL.createObjectURL(new Blob([el('reader3').textContent],{type:'text/javascript'}))
   worker=new Worker(url)
   worker.onerror=e=>{e.preventDefault();fail('3D 판독기를 실행하지 못했습니다.')}
   watch()
   worker.onmessage=receive
-  worker.postMessage({file,textures,available})
+  worker.postMessage({file,textures,available,recovery})
  }
  start().catch(()=>fail('기기에서 3D 판독기를 시작할 수 없습니다.'))
 }

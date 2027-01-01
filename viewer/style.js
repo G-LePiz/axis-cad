@@ -86,14 +86,16 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
  return {
   moving,
   layout(w,h){
-   const cap=tight?1350000:large||triangles>500000?3000000:5200000
+   const split=document.body.classList.contains('paired')
+   const cap=Math.min(split?1550000:5200000,triangles>3000000?960000:tight?1350000:large||triangles>500000?3000000:5200000)
+   if(pass){pass.dispose();pass=null}
    quality=Math.min(2.5,devicePixelRatio,Math.sqrt(cap/(w*h)),renderer.capabilities.maxTextureSize/Math.max(w,h))
    resolution();renderer.setSize(w,h,false)
   },
   render(camera,tools){
    resolution()
    tools?.surfaces?.begin(preview)
-   const outline=edges&&!preview&&el('Bar').querySelector('[data-mode=wire]').getAttribute('aria-pressed')!=='true'&&el('Xray').getAttribute('aria-pressed')!=='true'
+   const outline=edges&&!preview&&!(tight&&triangles>1500000&&document.body.classList.contains("paired"))&&el('Bar').querySelector('[data-mode=wire]').getAttribute('aria-pressed')!=='true'&&el('Xray').getAttribute('aria-pressed')!=='true'
    if(outline){
     pass??=profiles(renderer)
     pass.render(scene,camera)
