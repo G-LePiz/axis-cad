@@ -152,7 +152,13 @@ function lazySheets(db,blocks,names){
  if(openCache.enabled&&blocks.length)sheetSources.set(sheets,{db,blocks})
  blocks.forEach((b,i)=>Object.defineProperty(sheets,i,{enumerable:true,configurable:true,get(){
  const started=performance.now()
- const sheet=flatten(db,b)
+ let sheet
+ try{sheet=flatten(db,b)}
+ catch(e){
+  if(!e.retrySpline)throw e
+  sheet=convertSpace(db,b,null,false,4).next().value
+  sheet.lightSpline=true
+ }
  sheet.name=names[i]
  sheet.prepareMs=performance.now()-started
  Object.defineProperty(sheets,i,{enumerable:true,value:sheet})
@@ -183,7 +189,7 @@ function drawingCapacity(){
  const limit=available===null?800000:available<512?450000:available<1024?600000:available<2048?800000:1100000
  return {available,limit,visitLimit:limit+Math.floor(limit/3)}
 }
-function* convertSpace(db,sheet,unresolved,interactive){
+function* convertSpace(db,sheet,unresolved,interactive,curveFactor=1){
  const scene={issues:[],references:[],guides:[],masks:[],inserts:[],excluded:[],styles:[],off:[],fills:[],points:[],views:[],counts:Object.create(null),instances:[],name:'모델'}
  scene.sorts=0;scene.closed=0;scene.turned=0;scene.widths=0
  const orderList=db.objects?.SORTENTSTABLE||[],sortTables=new Map()
@@ -210,7 +216,9 @@ function* convertSpace(db,sheet,unresolved,interactive){
  const reason=visits>budget.visitLimit?'객체 처리':n>budget.limit?'도형 변환':''
  if(reason){
  budget.stop=type
- throw Error(budget.space+' · '+reason+' 한도 초과 ('+type+') · 객체 '+visits+'/'+budget.visitLimit+' · 도형 '+n+'/'+budget.limit)
+ const error=Error(budget.space+' · '+reason+' 한도 초과 ('+type+') · 객체 '+visits+'/'+budget.visitLimit+' · 도형 '+n+'/'+budget.limit)
+ error.retrySpline=!!sheet&&curveFactor===1&&n>budget.limit&&visits<=budget.visitLimit&&(scene.splineLines||0)>budget.limit*.05
+ throw error
  }
  }
  // Reuse the local endpoints and resolved pens of plain LINE blocks.
@@ -362,7 +370,30 @@ function* convertSpace(db,sheet,unresolved,interactive){
  if(e.type==='SPLINE'){
  const cached=splines.get(e)
  if(cached?.scale===scale)vs=cached.points
- else{vs=splinePts(e,tolerance/scale);splines.set(e,{scale,points:vs})}
+ else{
+  vs=splinePts(e,tolerance*curveFactor/scale)
+  if(curveFactor>1&&vs.length>2){
+   // Bounded iterative chord simplification for dense knot/fit points.
+   const flags=new Uint8Array(vs.length),stack=[0,vs.length-1]
+   flags[0]=flags[vs.length-1]=1
+   let steps=vs.length*24
+   while(stack.length&&steps>0){
+    const end=stack.pop(),start=stack.pop(),a=vs[start],b=vs[end],dx=b[0]-a[0],dy=b[1]-a[1],den=dx*dx+dy*dy
+    let worst=(tolerance*curveFactor/scale)**2,split=-1
+    for(let j=start+1;j<end;j++){
+     const u=vs[j][0]-a[0],w=vs[j][1]-a[1]
+     const t=den?Math.min(1,Math.max(0,(u*dx+w*dy)/den)):0
+     const error=(u-t*dx)**2+(w-t*dy)**2
+     if(error>worst){worst=error;split=j}
+     steps--
+    }
+    if(split>0){flags[split]=1;stack.push(start,split,split,end)}
+   }
+   if(!stack.length)vs=vs.filter((_,j)=>flags[j])
+  }
+  splines.set(e,{scale,points:vs})
+ }
+ scene.splineLines=(scene.splineLines||0)+Math.max(0,vs.length-1)
  }else vs=basis?ellipsePts(e,basis):e.vertices.map(pt)
  if(vs.every(q=>q.every(Number.isFinite)))for(let i=1;i<vs.length;i++)line(vs[i-1],vs[i])
  if(basis)markEllipse(result,first,T,pt(e.center),basis)

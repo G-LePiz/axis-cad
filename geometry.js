@@ -59,8 +59,16 @@ function splinePts(e,tolerance=.05){
  // Use quarter points as well as the midpoint to detect inflections.
  function refine(i,a,b,q,z,level){
  const mid=(a+b)/2,m=point(i,mid)
- const err=(f,v)=>Math.hypot(q[0]+(z[0]-q[0])*f-v[0],q[1]+(z[1]-q[1])*f-v[1])
- if(level<8&&out.length<40000&&(err(.5,m)>tolerance||err(.25,point(i,(a+mid)/2))>tolerance||err(.75,point(i,(mid+b)/2))>tolerance)){
+ // Parameter speed is not curvature. Retain reversals and inflections.
+ const dx=z[0]-q[0],dy=z[1]-q[1],den=dx*dx+dy*dy
+ let last=0
+ function err(v){
+  const t=den?((v[0]-q[0])*dx+(v[1]-q[1])*dy)/den:0
+  if(t<last-1e-9||t>1+1e-9)return Infinity
+  last=t
+  return Math.hypot(q[0]+dx*t-v[0],q[1]+dy*t-v[1])
+ }
+ if(level<8&&out.length<40000&&(err(point(i,(a+mid)/2))>tolerance||err(m)>tolerance||err(point(i,(mid+b)/2))>tolerance)){
  refine(i,a,mid,q,m,level+1);refine(i,mid,b,m,z,level+1)
  }else out.push(z)
  }

@@ -48,6 +48,7 @@ function diagnostic(){
  if(s.projected||s.omittedEdges)lines.push(s.name+' · 투영 곡선 '+(s.projected||0)+'개 · 부분 누락 모서리 '+(s.omittedEdges||0)+'개')
  let total=Object.values(s.counts).reduce((n,c)=>n+c.total,0)
  lines.push('','■ '+s.name+' · '+total.toLocaleString()+'건 · 제외 '+s.skip,'블록·치수 참조 '+s.instances.length+' · 배치 뷰 '+s.views.length,'유형   전체 / 근사·부분 / 제외 / 비표시 속성')
+ if(s.splineLines)lines.push('스플라인 선분 '+s.splineLines+'개 · '+(s.lightSpline?'경량 근사':'기본 근사'))
  if(s.prepareMs!=null)lines.push('배치 변환 '+Math.round(s.prepareMs)+' ms')
  for(const vp of s.views)if(viewportScales(vp))lines.push('뷰 '+vp.viewportId+viewportScales(vp))
  lines.push('닫힘 보정 '+s.closed+' · 폭 적용 '+s.widths+' · 문자 방향 '+s.turned+' · 정렬표 적용 '+s.sorts)
@@ -116,7 +117,7 @@ function changeSpace(s){
  paperFuture=[];paperStart=null
  readPaperMarks()
  select('이동',false)
- if(paper){fit();say('배치 · 측정 도구에서 같은 뷰 안의 점을 선택하세요')}
+ if(paper){fit();say(paper.lightSpline?'경량 배치 · 곡선 근사 적용 · 정밀 측정 전 원본 확인':'배치 · 측정 도구에서 같은 뷰 안의 점을 선택하세요')}
  else{
  autoFit=modelView.autoFit;overview=modelView.overview
  if(autoFit)fit(overview)
