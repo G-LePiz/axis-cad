@@ -1,7 +1,8 @@
-const deskState={motion:true,autoHide:false,width:208,grid:false,order:0,right:false,pen:false,light:false,quick:'',allTools:false,wideList:false,recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
+const deskState={motion:true,autoHide:false,width:208,grid:false,order:0,right:false,pen:false,light:false,quick:'',allTools:false,wideList:false,theme:'dark',recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
 function applyDesk(){
  document.body.classList.toggle('reverse',deskState.right)
  document.body.classList.toggle('day',deskState.light)
+ applyTheme()
  document.body.classList.toggle('still',!deskState.motion)
  document.body.style.setProperty('--rail',deskState.width+'px')
  railSize.value=deskState.width
@@ -16,8 +17,21 @@ function applyDesk(){
 function setFocus(on){
  document.body.classList.toggle('focusMode',on);exitFocus.hidden=!on
 }
+function applyTheme(){
+ const systemDark=window.Device?.systemDark?.()??matchMedia('(prefers-color-scheme: dark)').matches
+ const light=deskState.theme==='light'||deskState.theme==='system'&&!systemDark
+ document.documentElement.classList.toggle('light',light)
+ window.Device?.setLightUi?.(light)
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)
+function themeMenu(){
+ const names={system:'시스템 설정 따라가기',light:'라이트',dark:'다크'}
+ menu('화면 테마',Object.entries(names).map(([k,n])=>n+(deskState.theme===k?' ✓':'')),choice=>{
+  deskState.theme=Object.keys(names).find(k=>choice.startsWith(names[k]));applyDesk()
+ },'도면 배경은 화면 설정에서 따로 바꿀 수 있어요.')
+}
 function workspaceMenu(){
- menu('화면 설정',[deskState.motion?'애니메이션 끄기':'애니메이션 켜기',deskState.autoHide?'자동 숨김 끄기':'자동 숨김 켜기',deskState.right?'도구 왼쪽':'도구 오른쪽',deskState.light?'어두운 배경':'밝은 배경','도구 고정',deskState.pen?'손가락 필기 허용':'펜 전용 필기','집중 모드','즐겨찾기 편집',deskState.haptic?'진동 끄기':'진동 켜기'],t=>{
+ menu('화면 설정',[deskState.motion?'애니메이션 끄기':'애니메이션 켜기',deskState.autoHide?'자동 숨김 끄기':'자동 숨김 켜기',deskState.right?'도구 왼쪽':'도구 오른쪽',deskState.light?'도면 어두운 배경':'도면 밝은 배경','도구 고정',deskState.pen?'손가락 필기 허용':'펜 전용 필기','집중 모드','즐겨찾기 편집',deskState.haptic?'진동 끄기':'진동 켜기'],t=>{
  if(t.startsWith('애니메이션')){deskState.motion=!deskState.motion;applyDesk();return}
  if(t.startsWith('자동 숨김')){deskState.autoHide=!deskState.autoHide;applyDesk();return}
  if(t==='즐겨찾기 편집')return editDock()
@@ -46,6 +60,7 @@ try{
  deskState.haptic=v.haptic!==false
  deskState.allTools=!!v.allTools
  deskState.wideList=!!v.wideList
+ deskState.theme=['system','light','dark'].includes(v.theme)?v.theme:'dark'
  deskState.pen=!!v.pen;deskState.right=!!v.right;deskState.light=!!v.light
  if(['선','원','사각형',...kinds,...siteModes,...Object.keys(editHints)].includes(v.quick))deskState.quick=v.quick
  }

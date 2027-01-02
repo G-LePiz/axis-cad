@@ -129,7 +129,7 @@ function siteDetail(n){
  const fresh={...n}
  if(t==='첨부 해제')delete fresh.media
  else if(t==='메모 수정')fresh.text=prompt('점검 내용',n.text)?.trim()||n.text
- else if(t==='삭제'){if(confirm('기록을 삭제할까요?'))changeNote(idx);return siteList()}
+ else if(t==='삭제'){ask('기록을 삭제할까요?','이 현장 기록을 지워요.','삭제',true).then(ok=>{if(ok)changeNote(idx);siteList()});return}
  else fresh.done=!n.done
  changeNote(idx,fresh);siteList()
  },extra+n.text)

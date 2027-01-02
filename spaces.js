@@ -1,6 +1,15 @@
 let project=null,paper=null,modelView=null,currentScene=null,frozen=null,useColors=true,showFills=true
+let openCancelled=false
+function cancelOpen(){
+ if(busyCancel.hidden)return
+ openCancelled=true;busyCancel.disabled=true;busyCancel.textContent='취소하는 중…'
+}
+busyCancel.onclick=cancelOpen
+busy.addEventListener('cancel',e=>{e.preventDefault();cancelOpen()})
 async function loadStage(value,text){
  if(!busy.open)return
+ // Nothing on screen has been replaced before step 90, so stopping here is safe.
+ if(openCancelled&&value<=90)throw Object.assign(Error('열기를 취소했어요'),{cancelled:true})
  percent.value=value;stepName.textContent=text;percentText.textContent=value+'%'
  const step=value<15?0:value<90?1:2
  Array.from(busySteps.children).forEach((li,i)=>li.className=i<step||value===100?'done':i===step?'now':'')
@@ -12,6 +21,8 @@ async function loadStage(value,text){
   if(globalThis.scheduler?.yield)await scheduler.yield()
   else await new Promise(resolve=>setTimeout(resolve,0))
  }else await new Promise(resolve=>requestAnimationFrame(resolve))
+ if(openCancelled&&value<=90)throw Object.assign(Error('열기를 취소했어요'),{cancelled:true})
+ if(value>=90)busyCancel.hidden=true
 }
 function classProtection(doc){
  if(!doc?.unknown?.length&&!(doc?.warning&4))return ''
@@ -665,9 +676,11 @@ function sheetResults(walls=false){
     return
    }
    if(t==='삭제'){
-    if(!confirm('이 배치 기록을 삭제할까요?'))return
-    paperMarks=paperMarks.filter(o=>o!==m)
-   }else{m.omit=false;m.minus=!m.minus}
+    return ask('배치 기록을 삭제할까요?','이 배치 측정 기록을 지워요.','삭제',true).then(ok=>{
+     if(ok){paperMarks=paperMarks.filter(o=>o!==m);paperFuture=[];resetAutoArea();draw();storePaperMarks()}
+    })
+   }
+   m.omit=false;m.minus=!m.minus
    paperFuture=[];resetAutoArea();draw();storePaperMarks()
   },describe(r))
  })

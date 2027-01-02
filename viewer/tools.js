@@ -78,8 +78,8 @@ export function modelTools({file,materialStore,preparation,info,fine,available,s
  }
  history.hidden=true;showHistory()
  listen(el('History'),'click',()=>{history.hidden=!history.hidden;showHistory()})
- listen(el('Erase'),'click',()=>{
- if(confirm('이 모델의 3D 측정 기록을 모두 삭제할까요?')){
+ listen(el('Erase'),'click',async()=>{
+ if(await ask('3D 측정 기록을 삭제할까요?','이 모델의 3D 측정 기록을 모두 지워요.','삭제',true)){
  ledger.length=0;if(!saveHistory())hint.textContent='기기의 기록을 변경하지 못했습니다'
  showHistory();clear()
  }

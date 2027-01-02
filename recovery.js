@@ -81,7 +81,7 @@ async function restoreDraft(){
  try{
  const work=await draft()
  if(!work)return say('저장된 복구본이 없습니다')
- if(dirty&&!confirm('현재 작업을 닫고 마지막 자동 저장본을 열까요?'))return
+ if(dirty&&!await ask('자동 저장본을 열까요?','현재 작업을 닫고 마지막 자동 저장본을 열어요.','열기'))return
  await openFile(new File([work.data],work.name),true)
  }catch(e){say('복구 실패 · '+e.message)}
 }

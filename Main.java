@@ -383,7 +383,7 @@ public class Main extends Activity {
  public void onConfigurationChanged(android.content.res.Configuration config){
   super.onConfigurationChanged(config);
   dialogs.resize();
-  if(web!=null&&isEditorAvailable())web.requestApplyInsets();
+  if(web!=null&&isEditorAvailable()){web.requestApplyInsets();web.evaluateJavascript("window.applyTheme?.()",null);}
  }
  public void onCreate(Bundle state){
   super.onCreate(state);
@@ -481,6 +481,16 @@ public class Main extends Activity {
    @JavascriptInterface public void allowStorage(){runOnUiThread(Main.this::askStorage);}
    @JavascriptInterface public void previewFile(String uri,int id){thumbnail(uri,id);}
    @JavascriptInterface public void scanFiles(String format,int request){scanStorage(format,request);}
+   @JavascriptInterface public boolean systemDark(){
+    return (getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+   }
+   @JavascriptInterface public void setLightUi(final boolean light){runOnUiThread(()->{
+    if(!isEditorAvailable())return;
+    ((android.view.View)web.getParent()).setBackgroundColor(light?0xffeef2f7:0xff101b30);
+    android.view.WindowInsetsController bars=getWindow().getInsetsController();
+    int mask=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+    if(bars!=null)bars.setSystemBarsAppearance(light?mask:0,mask);
+   });}
    @JavascriptInterface public String recentFiles(){return getSharedPreferences("documents",MODE_PRIVATE).getString("items","[]");}
    @JavascriptInterface public void chooseRecent(String uri){recentChoice=uri==null?"":uri;}
    @JavascriptInterface public String claimFile(){return claimDocument();}

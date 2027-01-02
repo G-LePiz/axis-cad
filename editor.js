@@ -177,8 +177,40 @@ function menu(title,options,action,hint=''){
  if(!panel.open)panel.showModal()
 }
 closeBtn.onclick=()=>panel.close()
+// Resolves false on 취소, the back button, or when another question is already open.
+function ask(title,text,yes='확인',danger=false){
+ if(askDialog.open)return Promise.resolve(false)
+ askTitle.textContent=title;askText.textContent=text;askYes.textContent=yes
+ askYes.className=danger?'danger':''
+ return new Promise(resolve=>{
+  let answer=false
+  askYes.onclick=()=>{answer=true;askDialog.close()}
+  askNo.onclick=()=>askDialog.close()
+  askDialog.addEventListener('close',()=>resolve(answer),{once:true})
+  askDialog.showModal()
+ })
+}
+// On a folded phone a popup is a bottom sheet: pull its grip or title down to close it.
+let sheetDrag=null
+for(const handle of [sheetGrip,titleBox]){
+ handle.onpointerdown=e=>{
+  if(!matchMedia('(max-width:599px)').matches)return
+  sheetDrag={id:e.pointerId,y:e.clientY,dy:0};handle.setPointerCapture(e.pointerId);panel.style.transition='none'
+ }
+ handle.onpointermove=e=>{
+  if(sheetDrag?.id!==e.pointerId)return
+  sheetDrag.dy=Math.max(0,e.clientY-sheetDrag.y);panel.style.translate='0 '+sheetDrag.dy+'px'
+ }
+ handle.onpointerup=handle.onpointercancel=e=>{
+  if(sheetDrag?.id!==e.pointerId)return
+  const close=e.type==='pointerup'&&sheetDrag.dy>90
+  sheetDrag=null;panel.style.transition=panel.style.translate=''
+  if(close)panel.close()
+ }
+}
 function handleAndroidBack(){
  if(closeAppUpdate())return
+ if(busy.open)return cancelOpen()
  const dialog=document.querySelector('dialog[open]')
  if(dialog){dialog.close();return}
  if(!library.hidden)return closeLibrary()
@@ -523,6 +555,7 @@ function menuIcon(path){
  return svg
 }
 const appIcons={
+ '화면 테마':'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 3v18a9 9 0 0 0 0-18',
  'SKP 열기 모드':'M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10',
  '보안 센터':'M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6',
  '기기 파일':'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
@@ -551,11 +584,10 @@ function securityCenter(){
   }
   if(t==='파일 권한 관리')return api.allowStorage()
   if(t==='최근 목록 지우기'){
-   if(confirm('최근 파일 목록과 저장된 읽기 권한을 지울까요? 원본과 측정 기록, 열기 캐시는 유지됩니다.')){
-    api.clearRecentFiles()
-    if(!fileHome.hidden)showFileHome()
-   }
-   return securityCenter()
+   return ask('최근 목록을 지울까요?','최근 파일 목록과 저장된 읽기 권한을 지워요. 원본과 측정 기록, 열기 캐시는 유지됩니다.','지우기',true).then(ok=>{
+    if(ok){api.clearRecentFiles();if(!fileHome.hidden)showFileHome()}
+    securityCenter()
+   })
   }
   if(t==='업데이트 알림')return updateNoticeSettings()
   if(t==='개인정보 처리방침')return securityText(t,[
@@ -598,6 +630,7 @@ function licenseMenu(){
 }
 async function settingAction(t){
  if(t==='보안 센터')return securityCenter()
+ if(t==='화면 테마')return themeMenu()
  if(t==='SKP 열기 모드'){
   const names=['빠른 보기','균형 보기','고화질 보기']
   const current=names.indexOf(localStorage.getItem('axis.skpMode'))
@@ -610,7 +643,7 @@ async function settingAction(t){
  if(t==='업데이트 알림')return updateNoticeSettings()
  if(t==='열기 캐시')return openCache.settings()
  if(t==='자동 저장 복구')return restoreDraft()
- if(t==='복구본 삭제'&&confirm('기기 안의 마지막 자동 저장본을 삭제할까요?')){
+ if(t==='복구본 삭제'&&await ask('복구본을 삭제할까요?','기기 안의 마지막 자동 저장본을 지워요. 되돌릴 수 없어요.','삭제',true)){
   clearTimeout(backupTimer);backupQueued=false
   if(writing)await writing
   try{
@@ -621,7 +654,7 @@ async function settingAction(t){
 }
 settingsBtn.onclick=()=>{
  const updates=updateActions()
- menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제','SKP 열기 모드',...updates,'보안 센터'],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
+ menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제','화면 테마','SKP 열기 모드',...updates,'보안 센터'],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
  panel.classList.add('settingsMenu')
  for(const btn of [...items.children]){
   const name=btn.textContent
@@ -649,7 +682,7 @@ openBtn.onclick=()=>{
 }
 async function startDrawing(t){
  if(t==='3D 모델 열기')return file.click()
- if(dirty&&!confirm('저장하지 않은 변경 사항이 사라집니다. 계속할까요?'))return
+ if(dirty&&!await ask('저장하지 않은 변경이 있어요','계속하면 저장하지 않은 변경 사항이 사라져요.','계속',true))return
  await flushDraft()
  if(t==='기기 파일')file.click()
  else if(t==='새 도면')loadRows([],'새 도면')
@@ -690,6 +723,7 @@ async function openFile(f,recover=false){
  const previous={telemetry,logKey,recent}
  beginOpen()
  const stopPreview=/\.dwg$/i.test(f.name)?openingPreview(f,false,document.getElementById('dwgThumbnail')):()=>{}
+ openCancelled=false;busyCancel.hidden=false;busyCancel.disabled=false;busyCancel.textContent='열기 취소'
  openBtn.disabled=true;busy.showModal();say('읽는 중…')
  try{
  measureMemory();dropNavigationMap();freeFrame();dropSheet()
@@ -746,6 +780,10 @@ async function openFile(f,recover=false){
  fileHome.hidden=true
  rememberOpened(f)
  }catch(e){
+ if(e.cancelled){
+  ;({telemetry,logKey,recent}=previous)
+  say('열기를 취소했어요');busy.close();draw();return
+ }
  logIssue('열기',e);telemetry.ms=performance.now()-telemetry.started
  const report=f.name+'\n'+errorReport()
  ;({telemetry,logKey,recent}=previous)

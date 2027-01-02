@@ -23,6 +23,7 @@
 !/build.py
 !/button141.cjs
 !/decoder.py
+!/theme.py
 !/dimtools.js
 !/editor.js
 !/editplus.js

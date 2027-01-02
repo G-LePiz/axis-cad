@@ -637,3 +637,23 @@ body.still #updateMeter:indeterminate{animation:none;background-position:50% 0}
  body:not(.paired):not(.focusMode) :is(#hud,#measureSteps){top:52px}
  body:not(.paired):not(.focusMode) #measureToast{top:96px}
 }
+
+/* Cancel opening, confirmation card and the bottom sheet grip. */
+#busyCancel,#s3Cancel{min-height:48px;border:0;border-radius:16px;background:#1e2836;color:#edf4ff;padding:0 20px;font-size:14px}
+#busyCancel[hidden]{display:none}
+#askDialog{margin:auto;width:min(380px,calc(100% - 32px));padding:22px;background:#151d28;border:1px solid #2b384a;border-radius:26px;color:#edf4ff}
+#askDialog::backdrop{background:#0009}
+#askDialog h3{margin:0 0 8px;font-size:18px;word-break:keep-all}
+#askDialog p{margin:0 0 18px;font-size:14px;line-height:1.6;color:#a7b6c9;word-break:keep-all}
+#askDialog div{display:flex;gap:8px}
+#askDialog button{flex:1;min-height:50px;border:0;border-radius:16px;background:#1e2836;color:#edf4ff;font-size:14px}
+#askDialog #askYes{background:#2f6beb;color:#fff}
+#askDialog #askYes.danger{background:#ff8f80;color:#2a0a05}
+body:not(.still) #askDialog[open]{animation:axisPop 200ms var(--ease)}
+#sheetGrip{display:none}
+@media(max-width:599px){
+ #sheetGrip{display:block;grid-column:1/-1;justify-self:center;width:120px;height:22px;touch-action:none;cursor:grab;background:linear-gradient(#5b6b82,#5b6b82) center/40px 4px no-repeat}
+ #panel #titleBox{grid-area:2/1;touch-action:none;align-self:stretch;display:flex;align-items:center}
+ #panel #closeBtn{grid-area:2/2}
+}
+

@@ -37,7 +37,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 1.9.1 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 1.9.2 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -94,7 +94,7 @@ function open(file,textures=true,bypass=false){
  if(!live)return
  outcome=msg
  cleanup()
- bar.hidden=true;status.hidden=false;stage(msg)
+ bar.hidden=true;status.hidden=false;stage(msg);el('s3Cancel').textContent='닫기'
  status.querySelector('progress').hidden=true
  retry.hidden=!textures||!file.name.toLowerCase().endsWith('.skp')
  retry.onclick=()=>open(file,false)
@@ -105,6 +105,7 @@ function open(file,textures=true,bypass=false){
  dialog.querySelector('.modelName').textContent=file.name
  bar.hidden=true;status.hidden=false;retry.hidden=true
  status.querySelector('progress').hidden=false
+ el('s3Cancel').textContent='열기 취소'
  stage('기기에서 모델 읽는 중')
  const wire=bar.querySelector('[data-mode=wire]')
  wire.setAttribute('aria-pressed','false')
@@ -423,5 +424,6 @@ function open(file,textures=true,bypass=false){
  start().catch(()=>fail('기기에서 3D 판독기를 시작할 수 없습니다.'))
 }
 el('s3Close').onclick=()=>dialog.close()
+el('s3Cancel').onclick=()=>dialog.close()
 dialog.addEventListener('close',()=>{document.body.classList.remove('paired');el('s3Split').textContent='분할';cleanup();el('s3Report').onclick=null;retry.onclick=null})
 window.axisOpen3D=open

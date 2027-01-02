@@ -513,8 +513,11 @@ function recordMenu(r){
  if(b[0]!==b[2]||b[1]!==b[3])k=.7*Math.min(W/(b[2]-b[0]||1),H/(b[3]-b[1]||1))
  x=W/2-(b[0]+b[2])*k/2;y=H/2+(b[1]+b[3])*k/2
  draw();return say(describe(r))}
- if(t==='삭제'){if(!confirm('이 기록을 삭제할까요?'))return listResults();if(measuredNow.includes(r))measuredNow.splice(measuredNow.indexOf(r),1);records=records.filter(o=>o!==r);if(active===r){active=null}}
- else if(t==='이름 변경')r.name=prompt('측정 이름',r.name)?.trim()||r.name
+ if(t==='삭제')return ask('측정 기록을 삭제할까요?',r.name+' 기록을 지워요.','삭제',true).then(ok=>{
+  if(ok){if(measuredNow.includes(r))measuredNow.splice(measuredNow.indexOf(r),1);records=records.filter(o=>o!==r);if(active===r){active=null};refresh();keep()}
+  listResults()
+ })
+ if(t==='이름 변경')r.name=prompt('측정 이름',r.name)?.trim()||r.name
  else if(t==='메모')r.note=prompt('메모',r.note)??r.note
  else if(t.startsWith('면적')){r.omit=false;r.minus=!r.minus}
  else r.pin=!r.pin

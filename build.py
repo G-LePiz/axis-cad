@@ -1,7 +1,9 @@
 from pathlib import Path
+import re
 import json
 import base64,subprocess
 from decoder import compile_decoder
+from theme import light_style
 p=Path('node_modules/@mlightcad/libredwg-web')
 subprocess.run(['node_modules/.bin/esbuild','node_modules/@node-projects/acad-ts/dist/index.js','--bundle','--global-name=CAD','--outfile=cad.js'],check=True)
 s=(p/'wasm/libredwg-web.js').read_text().replace('export default createModule;', 'window.createModule=createModule;').replace('import.meta.url',"'https://localhost/'")
@@ -56,7 +58,9 @@ app='\n'.join(Path(i+'.js').read_text() for i in ['axis','native','fidelity','re
 app=Path('node_modules/fflate/umd/index.js').read_text()+';\n'+app
 summary=Path('public-summary.txt').read_text().strip()
 app=app.replace('/*installedSummary*/null',json.dumps(summary,ensure_ascii=True))
-Path('../../FieldCAD.html').write_text(Path('shell.html').read_text().replace('/*axis*/',Path('axis.css').read_text()).replace('/*module*/',deps.replace('</script','<\\/script')).replace('/*cadengine*/',Path('cad.js').read_text().replace('</script','<\\/script')).replace('/*app*/',app).replace('WASMDATA',base64.b64encode(compile_decoder(p/'wasm/libredwg-web.wasm')).decode()))
+shell=Path('shell.html').read_text().replace('/*axis*/',Path('axis.css').read_text())
+shell=shell.replace('<script id="cadEngine">',light_style(shell)+'<script id="cadEngine">',1)
+Path('../../FieldCAD.html').write_text(shell.replace('/*module*/',deps.replace('</script','<\\/script')).replace('/*cadengine*/',Path('cad.js').read_text().replace('</script','<\\/script')).replace('/*app*/',app).replace('WASMDATA',base64.b64encode(compile_decoder(p/'wasm/libredwg-web.wasm')).decode()))
 # Observe just the common object context fields in the locked ACad-ts version.
 html=Path('../../FieldCAD.html')
 content=html.read_text()
@@ -150,6 +154,7 @@ def viewer_bundle(name):
     subprocess.run(['node_modules/.bin/esbuild','viewer/'+name+'.js','--bundle','--minify','--target=es2022','--outfile='+str(out)],check=True)
     return out.read_text().replace('</script','<\\/script')
 three=Path('viewer/view.html').read_text()
+three+=light_style(three)
 for name,tag in [('worker','reader3'),('view','viewer3')]:
     three+='<script type="text/plain" id="'+tag+'">'+viewer_bundle(name)+'</script>\n'
 html.write_text(html.read_text().replace('<script id="cadEngine">',three+'<script id="cadEngine">',1))

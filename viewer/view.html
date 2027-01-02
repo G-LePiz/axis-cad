@@ -70,6 +70,33 @@
 #s3Quality{font-weight:600;color:#86f3de}
 #s3Quality:not(:empty):before{content:' · '}
 @media(max-width:345px){#space3d .rail:first-child{gap:3px}#space3d .rail:first-child button{font-size:12px;padding:0 5px}}
+/* Same visual language as the drawing screens. */
+#space3d{background:#0c131d;color:#edf4ff}
+#space3d .rail{background:#151d28;padding:10px 12px;gap:6px}
+#space3d button{border:0;border-radius:14px;background:#1e2836;color:#edf4ff}
+#space3d button[aria-pressed=true],#space3d #s3Style[aria-expanded=true]{background:#2f6beb;color:white}
+#space3d #s3Actions button.active{background:#123f3b;color:#4be3c2;box-shadow:none}
+#s3Info,#s3Hint{background:#151d28f2;border:1px solid #2b384a;border-radius:16px;padding:8px 12px}
+#s3Status{background:#0c131d}
+#s3Status progress{width:min(320px,80%);height:10px;accent-color:#4be3c2}
+#s3Tools{background:#151d28;border-top:1px solid #2b384a;border-radius:24px 24px 0 0}
+#s3Pane{background:transparent}
+#s3List label{background:#1e2836;border-radius:12px}
+#s3Pages,#s3Views,#s3Pane select{background:#1e2836;color:#edf4ff;border:1px solid #2b384a;border-radius:12px}
+#s3StylePanel,#space3d #s3StylePanel:not([hidden]){background:#151d28}
+#s3Bar{border-top:1px solid #2b384a}
+/* Wide screens: the model on the left, tools in a panel on the right. */
+@media(min-width:840px) and (min-height:600px){
+ body:not(.paired) #space3d[open]{display:grid;grid-template-columns:minmax(0,1fr) min(380px,40vw);grid-template-rows:auto minmax(0,1fr) auto}
+ body:not(.paired) #space3d[open]>.rail:first-child{grid-area:1/1/2/-1}
+ body:not(.paired) #space3d[open]>#scene3{grid-area:2/1/4/2}
+ body:not(.paired) #space3d[open]>#s3Tools{grid-area:2/2;align-self:stretch;overflow:auto;border-radius:0;border-top:0;border-left:1px solid #2b384a}
+ body:not(.paired) #space3d #s3Tools #s3Pane{max-height:none}
+ body:not(.paired) #space3d #s3Actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:10px}
+ body:not(.paired) #space3d #s3Actions button{height:56px}
+ body:not(.paired) #space3d[open]>#s3Bar:not([hidden]){grid-area:3/2;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-left:1px solid #2b384a}
+ body:not(.paired) #space3d #s3Bar button{max-width:none;width:100%}
+}
 </style>
 <dialog id="space3d" aria-label="3D 모델 보기">
 <div class="rail"><span class="brand3"><svg style="width:24px;height:24px;vertical-align:middle;margin-right:6px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" fill="#38EAC5" aria-hidden="true"><path pathLength="1" class="hex" d="M54 10L92 32V76L54 98L16 76V32Z" fill="none" stroke="#F6FBFF" stroke-width="7" stroke-linejoin="round"/><path pathLength="1" class="axis0" d="M54 54V24" fill="none" stroke="#4BE3C2" stroke-width="9" stroke-linecap="round"/><path pathLength="1" class="axis1" d="M54 54L28 69" fill="none" stroke="#6EA0FF" stroke-width="9" stroke-linecap="round"/><path pathLength="1" class="axis2" d="M54 54L80 69" fill="none" stroke="#FFC65C" stroke-width="9" stroke-linecap="round"/><circle cx="54" cy="54" r="8" fill="#F6FBFF"/></svg>AXIS 3D</span><span class="modelName"></span><button id="s3Style" hidden aria-controls="s3StylePanel">표시</button><button id="s3Split">분할</button><button id="s3Report">진단 TXT</button><button id="s3Close">닫기</button></div>
@@ -81,7 +108,7 @@
 <button type="button" data-sensitivity="fast" aria-pressed="false">빠르게</button>
 </div></div>
 <div id="scene3">
-<div id="s3Status"><img id="s3Thumbnail" alt="저장된 장면 미리보기" class="openingPreview" hidden><progress></progress><span role="status"></span><button hidden>재질 이미지 없이 열기</button><button id="s3Notify" hidden>백그라운드 알림 허용</button></div>
+<div id="s3Status"><img id="s3Thumbnail" alt="저장된 장면 미리보기" class="openingPreview" hidden><progress></progress><span role="status"></span><button hidden>재질 이미지 없이 열기</button><button id="s3Notify" hidden>백그라운드 알림 허용</button><button id="s3Cancel">열기 취소</button></div>
 <div id="s3Info" aria-live="off"></div><div id="s3Hint">한 손가락 회전 · 두 손가락 이동 및 확대</div>
 </div>
 <div id="s3Tools" hidden>
