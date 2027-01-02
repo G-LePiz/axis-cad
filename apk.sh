@@ -1,4 +1,5 @@
 set -eu
+umask 077
 VERSION=$(python3 -c 'import xml.etree.ElementTree as E;print(E.parse("AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
 APK="../../shared/AXIS-CAD-${VERSION}.apk"
 T=${TOOLS:-../sdk/android-15}

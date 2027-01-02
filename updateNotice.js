@@ -120,6 +120,9 @@ function onUpdateState(request,phase,...details){
    if(percent===100)updateTitle.textContent='설치 파일 확인 중'
    break
   }
+  case 'verifying':
+   showUpdateScreen('설치 파일 확인 중','APK 무결성과 배포 인증서를 다시 확인하고 있어요.')
+   break
   case 'permission':
    showUpdateScreen('설치 권한 확인','Android 설정에서 AXIS CAD의 앱 설치를 허용하면 설치를 계속할 수 있어요.',{action:'설정 열기'})
    break

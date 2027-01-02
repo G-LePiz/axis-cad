@@ -5,12 +5,11 @@ import android.net.*;
 import android.os.Build;
 import android.provider.Settings;
 import java.io.*;
-import java.util.Arrays;
 import javax.net.ssl.HttpsURLConnection;
 
 final class UpdateFlow {
  static final int SETTINGS=762;
- private enum Stage{IDLE,CHECKING,CONFIRM,DOWNLOADING,PERMISSION,SETTINGS,COMPLETE}
+ private enum Stage{IDLE,CHECKING,CONFIRM,DOWNLOADING,PERMISSION,SETTINGS,VERIFYING,COMPLETE}
  private final Main host;
  private volatile int activeRequest;
  private Stage stage=Stage.IDLE;
@@ -102,19 +101,25 @@ final class UpdateFlow {
    }
   },"AXIS-APK").start();
  }
- private static Signature[] signatures(PackageInfo p){
-  if(Build.VERSION.SDK_INT>=28)return p.signingInfo.getApkContentsSigners();
-  return p.signatures;
+ private static final String PIN="05bccd9b4700b1f0081b8fd226af8dac5eaf7ff01516b9a602bc8ab5e94dde79";
+ static boolean trusted(PackageInfo info){
+  try{
+   Signature[] signers=info.signingInfo.getApkContentsSigners();
+   if(signers.length!=1)return false;
+   byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray());
+   StringBuilder value=new StringBuilder();
+   for(byte b:digest)value.append(Integer.toHexString(256+(b&255)).substring(1));
+   return PIN.contentEquals(value);
+  }catch(Exception e){return false;}
+ }
+ boolean installedTrusted(){
+  try{return trusted(host.getPackageManager().getPackageInfo(host.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES));}
+  catch(Exception e){return false;}
  }
  private void verifyPackage(File file,ReleaseNotice r)throws Exception{
-  PackageManager pm=host.getPackageManager();
-  int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
-  PackageInfo installed=pm.getPackageInfo(host.getPackageName(),flags);
-  PackageInfo apk=pm.getPackageArchiveInfo(file.getAbsolutePath(),flags);
+  PackageInfo apk=host.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNING_CERTIFICATES);
   if(apk==null||!host.getPackageName().equals(apk.packageName)||!r.version.equals(apk.versionName)||
-    (Build.VERSION.SDK_INT>=28?apk.getLongVersionCode():apk.versionCode)!=r.code||
-    r.code<=host.appBuild()||signatures(installed).length==0||
-    !Arrays.equals(signatures(installed),signatures(apk)))throw new IOException();
+    apk.getLongVersionCode()!=r.code||r.code<=host.appBuild()||!installedTrusted()||!trusted(apk))throw new IOException();
  }
  void afterSettings(){
   int request=activeRequest;
@@ -146,6 +151,28 @@ final class UpdateFlow {
    showPermission(request);
    return;
   }
+  stage=Stage.VERIFYING;
+  host.updateState(request,"verifying");
+  new Thread(()->{
+   File file=UpdateFile.file(host);
+   try(InputStream stream=new FileInputStream(file)){
+    release.copy(stream,new OutputStream(){
+     public void write(int b){}
+     public void write(byte[] data,int off,int length){}
+    },progress->{if(request!=activeRequest)throw new IOException();});
+    verifyPackage(file,release);
+    host.runOnUiThread(()->{if(live(request)&&stage==Stage.VERIFYING)launchInstaller(request,release);});
+   }catch(Exception ex){
+    host.runOnUiThread(()->{
+     if(live(request)&&stage==Stage.VERIFYING){
+      file.delete();
+      complete(request,"error","설치 파일의 서명 또는 무결성을 확인하지 못했습니다. 다시 다운로드하세요.");
+     }
+    });
+   }
+  },"AXIS-verify").start();
+ }
+ private void launchInstaller(int request,ReleaseNotice release){
   try{
    if(UpdateFile.file(host).length()!=release.bytes){
     complete(request,"error","설치 파일이 만료되었어요.");

@@ -516,6 +516,7 @@ function menuIcon(path){
  return svg
 }
 const appIcons={
+ '보안 센터':'M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6',
  '기기 파일':'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
  '3D 모델 열기':'M12 2 2.8 7.2v9.6L12 22l9.2-5.2V7.2ZM3 7.2l9 5.1 9-5.1M12 12.3V22',
  '새 도면':'M5 2h9l5 5v15H5zM14 2v6h5M9 14h6m-3-3v6',
@@ -526,7 +527,68 @@ const appIcons={
  '앱 업데이트':'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  '업데이트 알림':'M4 17h16l-2-4V9a6 6 0 1 0-12 0v4zM10 20a2.4 2.4 0 0 0 4 0'
 }
+function securityCenter(){
+ const api=window.Device, manual=api?.manualMode?.()
+ const state=v=>v==null?'확인 불가':v?'허용':'미허용'
+ const trusted=api?.trustedBuild?.()
+ const mode=manual?'자동 검색 사용':'직접 선택만 사용'
+ const choices=['개인정보 처리방침','오픈소스 라이선스']
+ if(api?.manualModeSet)choices.unshift(mode,'파일 권한 관리','최근 목록 지우기')
+ if(api?.requestVersion)choices.push('업데이트 알림')
+ menu('보안 센터',choices,t=>{
+  if(t===mode){
+   api.manualModeSet(!manual)
+   if(!fileHome.hidden)showFileHome()
+   return securityCenter()
+  }
+  if(t==='파일 권한 관리')return api.allowStorage()
+  if(t==='최근 목록 지우기'){
+   if(confirm('최근 파일 목록과 저장된 읽기 권한을 지울까요? 원본과 측정 기록, 열기 캐시는 유지됩니다.')){
+    api.clearRecentFiles()
+    if(!fileHome.hidden)showFileHome()
+   }
+   return securityCenter()
+  }
+  if(t==='업데이트 알림')return updateNoticeSettings()
+  if(t==='개인정보 처리방침')return securityText(t,[
+   'AXIS CAD 0.85.0 · 개인용 오프라인 도면 도구',
+   '도면과 3D 모델은 기기에서 처리합니다. 앱은 도면이나 측정 기록을 개발자 서버에 전송하지 않습니다.',
+   '전체 검색을 허용하면 공유 저장소에서 DWG·SKP 이름, 경로, 크기, 수정일과 미리보기를 읽습니다. 직접 선택 모드는 자동 검색을 중단합니다. Android 권한은 파일 권한 관리에서 별도로 해제하세요.',
+   '최근 파일 정보와 읽기 권한은 최대 12개까지 유지하며 보안 센터에서 지울 수 있습니다. 열기 캐시와 복구본은 설정에서 따로 삭제합니다. 측정 기록과 설정 등은 앱 데이터 삭제 시 지워집니다. 삭제 전 작업을 저장하세요.',
+   '시작 시 자동 확인 또는 수동 업데이트 시 GitHub에 접속합니다. GitHub와 파일 전송 서비스는 IP 주소, 요청 시간, 요청한 경로 등 연결 정보를 처리할 수 있습니다. 자동 확인은 설정 → 업데이트 알림에서 끌 수 있습니다.',
+   '진단 파일에는 기기 및 도면 정보가 포함될 수 있습니다. 공유 전 내용을 확인하세요. 직접 내보낸 파일은 앱 삭제 후에도 남을 수 있습니다.',
+   '문의 · github.com/G-LePiz/axis-cad/issues (공개 게시판에 개인 정보나 도면을 올리지 마세요.)'
+  ].join('\n\n'))
+  licenseMenu()
+ },[
+  '배포 인증서  ·  '+(trusted==null?'확인 불가':trusted?'일치':'불일치'),
+  '모든 파일 접근  ·  '+state(api?.storageGrant?.()),
+  '알 수 없는 앱 설치  ·  '+state(api?.installGrant?.()),
+  '파일 열기  ·  '+(manual?'직접 선택만':api?.hasStorage?.()?'자동 검색 및 직접 선택':'직접 선택 가능'),
+  '업데이트 자동 확인  ·  '+(autoUpdateEnabled()?'켜짐':'꺼짐'),
+  '\n직접 선택 모드에서도 기존 Android 권한은 유지됩니다. 파일 권한 관리에서 해제할 수 있습니다.',
+  '인터넷은 업데이트 확인과 다운로드에, 네트워크 상태는 데이터 요금 안내에 사용합니다. 설치는 Android에서 직접 승인합니다.'
+ ].join('\n'))
+ panel.classList.add('settingsMenu')
+ panel.scrollTop=0
+}
+function securityText(title,body,go=securityCenter){
+ menu(title,['돌아가기'],go,body)
+ panel.classList.add('diagnosis')
+ panel.classList.add('settingsMenu')
+ panel.scrollTop=0
+}
+function licenseMenu(){
+ const docs=['AXIS CAD · LibreDWG','3D 뷰어','acad-ts','shx-parser','Pretendard']
+ menu('오픈소스 라이선스',[...docs,'보안 센터'],name=>{
+  if(name==='보안 센터')return securityCenter()
+  securityText(name,window.Device?.licenseText?.(docs.indexOf(name))||'원문을 열 수 없습니다. GitHub 릴리스의 소스 파일에서 확인하세요.',licenseMenu)
+ },'AXIS CAD 및 LibreDWG · GPL-3.0\n소스와 빌드 절차 · github.com/G-LePiz/axis-cad')
+ panel.classList.add('settingsMenu')
+ panel.scrollTop=0
+}
 async function settingAction(t){
+ if(t==='보안 센터')return securityCenter()
  if(t==='앱 업데이트')return checkAppUpdate()
  if(t==='업데이트 알림')return updateNoticeSettings()
  if(t==='열기 캐시')return openCache.settings()
@@ -542,7 +604,7 @@ async function settingAction(t){
 }
 settingsBtn.onclick=()=>{
  const updates=updateActions()
- menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제',...updates],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
+ menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제',...updates,'보안 센터'],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
  panel.classList.add('settingsMenu')
  for(const btn of [...items.children]){
   const name=btn.textContent
@@ -770,7 +832,7 @@ function showFileHome(){
  homeFormat=''
  fileHome.hidden=false
  clearThumbRows(homeList)
- const files=JSON.parse(Device.recentFiles()).filter(item=>/\.(dwg|skp)$/i.test(item.name))
+ const files=JSON.parse(Device.recentFiles()).filter(item=>!Device.manualMode?.()||!item.uri.startsWith('content://local.fieldcad.editor.drawings/')).filter(item=>/\.(dwg|skp)$/i.test(item.name))
  recentCount.textContent=files.length
  for(const item of files){
   const format=item.name.slice(-3).toLowerCase()
@@ -809,6 +871,7 @@ function closeLibrary(){
  clearThumbRows(libraryRows)
 }
 function openLibrary(format){
+ if(Device.manualMode?.())return pickHomeFile(format)
  libraryFormat=format
  library.hidden=false;library.scrollTop=0
  libraryTitle.textContent=format.toUpperCase()+' 파일'

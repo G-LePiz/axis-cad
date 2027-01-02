@@ -195,8 +195,19 @@ public class Main extends Activity {
   }
   return null;
  }
+ private boolean manualOnly(){
+  return getSharedPreferences("documents",MODE_PRIVATE).getBoolean("manual",false);
+ }
+ private synchronized void clearRecent(){
+  getSharedPreferences("documents",MODE_PRIVATE).edit().remove("items").apply();
+  scanned=java.util.Collections.emptySet();
+  for(UriPermission p:getContentResolver().getPersistedUriPermissions()){
+   if(p.isReadPermission())try{getContentResolver().releasePersistableUriPermission(p.getUri(),Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+   catch(SecurityException ignored){}
+  }
+ }
  private boolean storageAllowed(){
-  return Environment.isExternalStorageManager();
+  return !manualOnly()&&Environment.isExternalStorageManager();
  }
  private void askStorage(){
   try{
@@ -229,7 +240,10 @@ public class Main extends Activity {
      if(request!=scanGeneration)return;
      try{
       if(java.nio.file.Files.isSymbolicLink(file.toPath()))continue;
-      if(file.isDirectory()){folders.push(file);continue;}
+      if(file.isDirectory()){
+       if(!file.isHidden()&&!(file.getName().equalsIgnoreCase("Android")&&folder.equals(Environment.getExternalStorageDirectory())))folders.push(file);
+       continue;
+      }
       if(!file.getName().toLowerCase(java.util.Locale.ROOT).endsWith("."+format)||!file.canRead()||!file.isFile())continue;
       String uri=DrawingProvider.uri(file).toString();
       found.add(uri);
@@ -251,7 +265,7 @@ public class Main extends Activity {
   static final String AUTH="local.fieldcad.editor.drawings";
   static Uri uri(File file){return new Uri.Builder().scheme("content").authority(AUTH).appendPath(file.getAbsolutePath()).build();}
   private File resolve(Uri uri)throws IOException{
-   if(!AUTH.equals(uri.getAuthority())||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
+   if(!Environment.isExternalStorageManager()||getContext().getSharedPreferences("documents",MODE_PRIVATE).getBoolean("manual",false)||!AUTH.equals(uri.getAuthority())||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
    File f=new File(uri.getLastPathSegment()).getCanonicalFile();
    String path=f.getPath();
    if(!path.toLowerCase(java.util.Locale.ROOT).matches(".*[.](dwg|skp)")||!f.isFile())throw new FileNotFoundException();
@@ -364,6 +378,9 @@ public class Main extends Activity {
   WebSettings s=web.getSettings();
   s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setBlockNetworkLoads(true);
   s.setAllowContentAccess(true);
+  s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+  s.setAllowFileAccessFromFileURLs(false);
+  s.setAllowUniversalAccessFromFileURLs(false);
   web.setWebViewClient(new WebViewClient(){
    public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
     editorGone=true;dialogs.dismiss();frame.removeView(view);view.destroy();callback=null;
@@ -406,6 +423,25 @@ public class Main extends Activity {
    }
   });
   web.addJavascriptInterface(new Object(){
+   @JavascriptInterface public boolean manualMode(){return manualOnly();}
+   @JavascriptInterface public void manualModeSet(boolean value){
+    scanGeneration++;
+    scanned=java.util.Collections.emptySet();
+    getSharedPreferences("documents",MODE_PRIVATE).edit().putBoolean("manual",value).apply();
+   }
+   @JavascriptInterface public boolean storageGrant(){return Environment.isExternalStorageManager();}
+   @JavascriptInterface public boolean installGrant(){return getPackageManager().canRequestPackageInstalls();}
+   @JavascriptInterface public boolean trustedBuild(){return updates.installedTrusted();}
+   @JavascriptInterface public void clearRecentFiles(){clearRecent();}
+   @JavascriptInterface public String licenseText(int id){
+    String[] docs={"COPYING","viewer-LICENSES.txt","acad-LICENSE","shx-LICENSE","pretendard-LICENSE"};
+    if(id<0||id>=docs.length)return "";
+    try(InputStream in=getAssets().open(docs[id]);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+     byte[] buf=new byte[4096];
+     for(int n;(n=in.read(buf))!=-1;)out.write(buf,0,n);
+     return out.toString("UTF-8");
+    }catch(IOException e){return "";}
+   }
    @JavascriptInterface public boolean hasStorage(){return storageAllowed();}
    @JavascriptInterface public void allowStorage(){runOnUiThread(Main.this::askStorage);}
    @JavascriptInterface public void previewFile(String uri,int id){thumbnail(uri,id);}

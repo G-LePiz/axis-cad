@@ -9,6 +9,7 @@ def run(*args):
 def require(ok,reason):
     if not ok: raise SystemExit(reason)
 def prepare():
+    require(('PIN="'+cert+'"') in Path('UpdateFlow.java').read_text(),'앱의 배포 인증서 설정을 확인하세요')
     attrs=ET.parse('AndroidManifest.xml').getroot().attrib
     ns='{http://schemas.android.com/apk/res/android}'
     version=attrs[ns+'versionName']
