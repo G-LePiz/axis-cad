@@ -121,6 +121,12 @@ export function instanceBatches(scene,model,radius){
  }
 }
 
+const gestures={
+ slow:{label:'느리게',zoom:.4,pan:.45,rotate:.45},
+ normal:{label:'기본',zoom:.55,pan:.65,rotate:.65},
+ fast:{label:'빠르게',zoom:1,pan:1,rotate:1}
+}
+
 export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine,available}){
  // Static SKP placements only. Restore visibility before selection and ray tests.
  const cells=new Map(),frustum=new T.Frustum(),vp=new T.Matrix4(),hidden=[]
@@ -172,6 +178,31 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
  on(el('Paper'),()=>{paper=!paper;apply()})
  on(el('Edges'),()=>{edges=!edges;apply()})
  on(el('StyleClose'),()=>menu(false))
+ const sensitivity=el('Sensitivity')
+ sensitivity.hidden=!skp
+ const gestureButtons=Array.from(sensitivity.querySelectorAll('[data-sensitivity]'))
+ let selection='normal'
+ if(skp){
+  try{
+   const saved=localStorage.getItem('axis.skpSensitivity')
+   if(Object.hasOwn(gestures,saved))selection=saved
+  }catch{}
+  const applySensitivity=()=>{
+   const {zoom,pan,rotate}=gestures[selection]
+   controls.zoomSpeed=zoom
+   controls.panSpeed=pan
+   controls.rotateSpeed=rotate
+   for(const button of gestureButtons){
+    button.setAttribute('aria-pressed',String(button.dataset.sensitivity===selection))
+   }
+  }
+  applySensitivity()
+  for(const button of gestureButtons)on(button,()=>{
+   selection=button.dataset.sensitivity
+   applySensitivity()
+   try{localStorage.setItem('axis.skpSensitivity',selection)}catch{}
+  })
+ }
  function apply(){
   el('Paper').setAttribute('aria-pressed',String(paper))
   el('Edges').setAttribute('aria-pressed',String(edges))
@@ -239,7 +270,7 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
    tools?.update()
    return calls
   },
-  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2),'이동 배율 '+motionScale.toFixed(2),'GPU 호출 최대 절감 '+(batching?.report()||0)+'회'].join(' · '),
+  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2),'이동 배율 '+motionScale.toFixed(2),'GPU 호출 최대 절감 '+(batching?.report()||0)+'회',...(skp?['SKP 조작 감도 '+gestures[selection].label]:[])].join(' · '),
   dispose(){closed=true;clearTimeout(settle);stop.abort();controls.removeEventListener('change',moving);pass?.dispose();batching?.dispose();menu(false);trigger.hidden=true}
  }
 }

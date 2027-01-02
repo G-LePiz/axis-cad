@@ -64,13 +64,22 @@
 #space3d #s3StylePanel:not([hidden]){display:flex;align-items:center;gap:5px;padding:7px;background:#13243c;flex-wrap:wrap;justify-content:center}
 #s3StylePanel button{height:38px;min-height:38px}
 #s3StylePanel small{color:#86e7d4}
+#s3Sensitivity:not([hidden]){display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:5px}
+#space3d #s3Sensitivity button{height:44px;min-height:44px}
+@media(max-width:480px){#s3Sensitivity{flex-basis:100%}}
 #s3Quality{font-weight:600;color:#86f3de}
 #s3Quality:not(:empty):before{content:' · '}
 @media(max-width:345px){#space3d .rail:first-child{gap:3px}#space3d .rail:first-child button{font-size:12px;padding:0 5px}}
 </style>
 <dialog id="space3d" aria-label="3D 모델 보기">
 <div class="rail"><span class="brand3"><svg style="width:24px;height:24px;vertical-align:middle;margin-right:6px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" fill="#38EAC5" aria-hidden="true"><path pathLength="1" d="M52 2L4 30V76L52 104V82L11 58L52 30Z"/><path pathLength="1" d="M56 2L104 30V76L86 87V63L71 72V95L56 104V67L88 49L56 30Z"/><path pathLength="1" d="M37 54L55 44L58 62Z"/></svg>AXIS 3D</span><span class="modelName"></span><button id="s3Style" hidden aria-controls="s3StylePanel">표시</button><button id="s3Split">분할</button><button id="s3Report">진단 TXT</button><button id="s3Close">닫기</button></div>
-<div id="s3StylePanel" hidden><button id="s3Paper">흰 배경</button><button id="s3Edges">윤곽선</button><small>이동 후 자동 선명화</small><button id="s3StyleClose">완료</button></div>
+<div id="s3StylePanel" hidden><button id="s3Paper">흰 배경</button><button id="s3Edges">윤곽선</button><button id="s3StyleClose">완료</button>
+<div id="s3Sensitivity" role="group" aria-labelledby="s3SensitivityLabel" hidden>
+<small id="s3SensitivityLabel">조작 감도</small>
+<button type="button" data-sensitivity="slow" aria-pressed="false">느리게</button>
+<button type="button" data-sensitivity="normal" aria-pressed="true">기본</button>
+<button type="button" data-sensitivity="fast" aria-pressed="false">빠르게</button>
+</div></div>
 <div id="scene3">
 <div id="s3Status"><img id="s3Thumbnail" alt="저장된 장면 미리보기" class="openingPreview" hidden><progress></progress><span role="status"></span><button hidden>재질 이미지 없이 열기</button><button id="s3Notify" hidden>백그라운드 알림 허용</button></div>
 <div id="s3Info" aria-live="off"></div><div id="s3Hint">한 손가락 회전 · 두 손가락 이동 및 확대</div>
