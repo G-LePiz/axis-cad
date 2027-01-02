@@ -383,7 +383,7 @@ public class Main extends Activity {
  public void onConfigurationChanged(android.content.res.Configuration config){
   super.onConfigurationChanged(config);
   dialogs.resize();
-  if(web!=null&&isEditorAvailable()){web.requestApplyInsets();web.evaluateJavascript("window.applyTheme?.()",null);}
+  if(web!=null&&isEditorAvailable()){web.requestApplyInsets();web.evaluateJavascript("window.applyTheme?.(true)",null);}
  }
  public void onCreate(Bundle state){
   super.onCreate(state);
@@ -396,7 +396,13 @@ public class Main extends Activity {
   frame.setBackgroundColor(0xff101b30);
   frame.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
   if(Build.VERSION.SDK_INT>=30){
-   getWindow().setDecorFitsSystemWindows(false);
+   android.view.Window window=getWindow();
+   window.setDecorFitsSystemWindows(false);
+   window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+   window.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+   window.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+   window.setStatusBarContrastEnforced(false);
+   window.setNavigationBarContrastEnforced(false);
    frame.setOnApplyWindowInsetsListener((v,i)->{
     int mask=android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout();
     android.graphics.Insets safe=i.getInsetsIgnoringVisibility(mask);
@@ -484,9 +490,13 @@ public class Main extends Activity {
    @JavascriptInterface public boolean systemDark(){
     return (getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
    }
-   @JavascriptInterface public void setLightUi(final boolean light){runOnUiThread(()->{
+   @JavascriptInterface public void setLightUi(final boolean light,final String topColor){runOnUiThread(()->{
     if(!isEditorAvailable())return;
-    ((android.view.View)web.getParent()).setBackgroundColor(light?0xffeef2f7:0xff101b30);
+    int bottom=light?0xffeef2f7:0xff101b30;
+    int top=topColor!=null&&topColor.matches("#[0-9a-fA-F]{6}")?android.graphics.Color.parseColor(topColor):bottom;
+    android.graphics.drawable.GradientDrawable background=new android.graphics.drawable.GradientDrawable(
+      android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,top,bottom,bottom});
+    ((android.view.View)web.getParent()).setBackground(background);
     android.view.WindowInsetsController bars=getWindow().getInsetsController();
     int mask=android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
     if(bars!=null)bars.setSystemBarsAppearance(light?mask:0,mask);

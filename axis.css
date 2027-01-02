@@ -1,4 +1,4 @@
-:root{--ink:#0b1220;--panel:#101b30;--line:#243653;--blue:#3478ff;--mint:#36e1c6;--label:#acbfda}
+:root{--ink:#0b1220;--panel:#101b30;--line:#243653;--blue:#3478ff;--mint:#36e1c6;--label:#acbfda;--system-home-top:#142c52;--system-edit-top:#101b30}
 body{background:var(--ink)}
 header,nav,aside,footer{background:var(--panel);border-color:var(--line)}
 header strong,#busy strong{display:flex;align-items:center;gap:7px;font-size:18px;letter-spacing:.15px;color:#f3f8ff;font-weight:850}
@@ -277,7 +277,7 @@ body,button,input,select,aside pre{font-family:AxisPretendard,system-ui,sans-ser
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:-3px}
 button:disabled{opacity:.58}
-#fileHome:not([hidden]),#library:not([hidden]){background:radial-gradient(ellipse at 10% 0,#142c52,transparent 430px),#091221}
+#fileHome:not([hidden]),#library:not([hidden]){background:linear-gradient(var(--system-home-top),transparent 108px),radial-gradient(ellipse at 10% 0,#142c52,transparent 430px),#091221}
 #fileHome main,#library main{max-width:1000px}
 #fileHome h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.05em;margin:clamp(16px,4vh,40px) 0 16px}
 #fileHome #homeEditor,#fileHome #homeSettings{border:1px solid var(--edge);border-radius:14px;background:#142440}
@@ -788,3 +788,6 @@ body:not(.paired):not(.focusMode) nav#bar button:nth-child(n):last-child::after{
 @media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px),(max-width:599px) and (min-height:600px){
  body:not(.paired):not(.focusMode) nav#bar button:last-child svg path{d:path("M5 12h.01M12 12h.01M19 12h.01");stroke-width:3;stroke-linecap:round}
 }
+
+/* Match the surface immediately below the Android status bar. */
+body>header,body:not(.paired):not(.focusMode)>header,#space3d>.rail:first-child{background:var(--system-edit-top)}

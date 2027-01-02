@@ -134,7 +134,7 @@ def light_rules(css):
 # Things a colour swap cannot decide. The drawing keeps its own dark sheet
 # unless '도면 밝은 배경' is on, because its lines are drawn in light colours.
 FIXES = '''
-html.light{color-scheme:light}html.light .hex{stroke:#111b2e}
+html.light{color-scheme:light;--system-home-top:#e4edf9;--system-edit-top:#edf2f8}html.light .hex{stroke:#111b2e}
 html.light body:not(.day) #stage{background-color:#0b1220;background-image:radial-gradient(#23344d .75px,transparent 1px);background-size:24px 24px}
 html.light body:not(.day) #stage.dwgModel{background-color:#212830}
 html.light body.day #stage{background-color:#112030;background-image:radial-gradient(#23344d .75px,transparent 1px);background-size:24px 24px}

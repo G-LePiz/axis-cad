@@ -17,13 +17,27 @@ function applyDesk(){
 function setFocus(on){
  document.body.classList.toggle('focusMode',on);exitFocus.hidden=!on
 }
-function applyTheme(){
+let systemBarStyle
+function applyTheme(force=false){
  const systemDark=window.Device?.systemDark?.()??matchMedia('(prefers-color-scheme: dark)').matches
  const light=deskState.theme==='light'||deskState.theme==='system'&&!systemDark
  document.documentElement.classList.toggle('light',light)
- window.Device?.setLightUi?.(light)
+ syncSystemBars(force)
 }
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)
+function syncSystemBars(force=false){
+ if(!window.Device?.setLightUi)return
+ const root=document.documentElement
+ const light=root.classList.contains('light')
+ const home=!space3d.open&&(!fileHome.hidden||!library.hidden)
+ const style=light+'|'+home
+ if(!force&&style===systemBarStyle)return
+ systemBarStyle=style
+ const property=home?'--system-home-top':'--system-edit-top'
+ Device.setLightUi(light,getComputedStyle(root).getPropertyValue(property).trim())
+}
+const systemBarObserver=new MutationObserver(()=>syncSystemBars())
+for(const screen of [fileHome,library,space3d])systemBarObserver.observe(screen,{attributes:true,attributeFilter:['hidden','open']})
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>applyTheme())
 function themeMenu(){
  const names={system:'시스템 설정 따라가기',light:'라이트',dark:'다크'}
  menu('화면 테마',Object.entries(names).map(([k,n])=>n+(deskState.theme===k?' ✓':'')),choice=>{
