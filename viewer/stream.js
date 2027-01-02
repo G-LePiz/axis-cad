@@ -4,7 +4,13 @@ async function* axisRecords(source,root,options){
  const {size,chunks}=source
  const iter=chunks[Symbol.asyncIterator]()
  let bytes=new Uint8Array(),offset=0,pos=0,index=0
- async function take(n,skip=false){
+ function take(n,skip=false){
+  if(offset+n>bytes.length)return across(n,skip)
+  const begin=offset
+  offset+=n;pos+=n
+  return skip?null:bytes.subarray(begin,offset)
+ }
+ async function across(n,skip){
   let out=skip?null:new Uint8Array(n),i=0
   while(i<n){
    if(offset===bytes.length){
@@ -19,6 +25,9 @@ async function* axisRecords(source,root,options){
   return out
  }
  const wrappers=new Set(['F401','F901','7017','7117','F701','F801','D430','D530'])
+ // Top-level leaf payloads consumed by the pinned reader. Always keep
+ // nested records, typed containers, styles, cameras and page catalogs.
+ const leaves=new Set(['0602','0702','0802','FA01','FB01','C832','993A'])
  const groups=new Set(['8813','8913','8A13','8B13','8C13','8D13','9113','9213','9313','9713','9013','401F'])
  const geometry=new Set(['C409','B80B','AC0D','6419','2C4C','6942','6C42','5C44'])
  let count=0,weight=0,ordinal=0,skipped=0
@@ -35,7 +44,8 @@ async function* axisRecords(source,root,options){
   if(depth>48)throw Error('nesting')
   while(pos<end){
    if(end-pos<6)throw Error('archive')
-   const h=await take(6),tag=tagHexAt(h,0),n=readU32(h,2),stop=pos+n
+   const header=take(6),h=header instanceof Uint8Array?header:await header
+   const tag=tagHexAt(h,0),n=readU32(h,2),stop=pos+n
    if(stop>end)throw Error('archive')
    if(tag==='7C15'){
     const seq=ordinal++
@@ -54,13 +64,19 @@ async function* axisRecords(source,root,options){
     if(builder&&geometry.has(tag)&&(builder.axisSkip||scan&&tag!=='6419')){
      await take(n,true);continue
     }
+    if(!builder&&!keep&&!CONTAINER_TAGS.has(tag)&&!leaves.has(tag)){
+     await take(n,true);continue
+    }
     if(n>16*1048576){
      // Unrecognized opaque records have no children for OpenSKP to visit.
      if(CONTAINER_TAGS.has(tag)||keep||['0602','FA01'].includes(tag))throw Error('record')
      await take(n,true)
      continue
     }
-    const data=await take(n)
+    const piece=take(n)
+    let data=piece instanceof Uint8Array?piece:await piece
+    // Copy retained metadata so small records cannot pin whole stream chunks.
+    if(keep&&!geometry.has(tag)&&data.buffer.byteLength>n*4)data=data.slice()
     const children=CONTAINER_TAGS.has(tag)?parseTlvRecursive(data,0,n):[]
     const node={tag,children,payload:children.length?new Uint8Array():data}
     if(tag==='FB01'){

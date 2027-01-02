@@ -32,7 +32,7 @@ export function packScene(scene,materials,uvBudget=0){
   const indices=share(positions.length/3<65536?new Uint16Array(p.indices):p.indices)
   let uv
   if(materials[materialIndex]?.axisImage&&p.uvs){
-   if(p.uvs.byteLength<=uvBudget){uv=p.uvs;uvBudget-=uv.byteLength}
+   if(p.uvs.byteLength<=uvBudget){uv=share(p.uvs);uvBudget-=uv.byteLength}
    else dropped++
   }
   for(const {buffer} of [positions,normals,indices,uv].filter(Boolean)){
@@ -69,7 +69,7 @@ function* buildScene(T,{resources,root,materials}){
   if(m.axisImage)material.userData.axisImage=m.axisImage
   return material
  })
- const defs=new Map(),flat=new Map(),buffers=new WeakMap()
+ const defs=new Map(),flat=new Map(),buffers=new WeakMap(),shared=new WeakMap()
  function attribute(array,n){
   if(!buffers.has(array))buffers.set(array,new T.BufferAttribute(array,n))
   return buffers.get(array)
@@ -77,14 +77,20 @@ function* buildScene(T,{resources,root,materials}){
  let count=0
  for(const [id,parts] of resources){
  defs.set(id,parts.map(p=>{
-  const geo=new T.BufferGeometry()
+  // Reuse GPU geometry for byte-identical primitives, retaining per-object tags.
+  const matches=shared.get(p.positions)||[]
+  const match=matches.find(q=>q.normals===p.normals&&q.indices===p.indices&&q.uv===p.uv&&q.axisTag===p.axisTag)
+  const geo=match?.geo||new T.BufferGeometry()
+  if(!match){
+  if(matches.length<8){matches.push({...p,geo});shared.set(p.positions,matches)}
   geo.setAttribute('position',attribute(p.positions,3))
   geo.setAttribute('normal',attribute(p.normals,3))
   geo.setIndex(attribute(p.indices,1))
   geo.userData.axisTag=p.axisTag
-  let mat=palette[p.materialIndex]
   if(p.uv)geo.setAttribute('uv',attribute(p.uv,2))
-  else if(mat.userData.axisImage){
+  }
+  let mat=palette[p.materialIndex]
+  if(!p.uv&&mat.userData.axisImage){
    if(!flat.has(mat)){const fallback=mat.clone();delete fallback.userData.axisImage;flat.set(mat,fallback)}
    mat=flat.get(mat)
   }

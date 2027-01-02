@@ -36,7 +36,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.70.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 0.95.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -55,7 +55,22 @@ function open(file,textures=true,bypass=false){
  if(renderer){renderer.domElement.remove();renderer.dispose();renderer.forceContextLoss()}
  retry.onclick=null;bar.onclick=null;cleanup=()=>{}
  }
- const stage=text=>{status.querySelector('span').textContent=text;if(diag.length<600)diag.push(elapsed()+' · '+text)}
+ const meter=status.querySelector('progress')
+ meter.max=100;meter.removeAttribute('value')
+ let phase='',since=0,firstPaint=true
+ const stage=text=>{
+  const pct=/^(모델 판독|원본 검증) (\d+)%/.exec(text)
+  let label=text
+  if(pct){
+   const value=Number(pct[2])
+   meter.value=value
+   if(phase!==pct[1]){phase=pct[1];since=performance.now()}
+   const ms=performance.now()-since
+   if(ms>1000&&value>=5&&value<100)label+=' · 이 단계 약 '+Math.ceil(ms*(100-value)/value/1000)+'초 남음'
+  }else{phase='';meter.removeAttribute('value')}
+  status.querySelector('span').textContent=label
+  if(diag.length<600)diag.push(elapsed()+' · '+text)
+ }
  const fail=msg=>{
  if(!live)return
  outcome=msg
@@ -79,14 +94,19 @@ function open(file,textures=true,bypass=false){
  const large=file.size>64*1024*1024
  if(large&&!bypass&&!confirm('약 '+Math.ceil(file.size/1048576)+' MiB 모델입니다. 메모리가 부족하면 앱이 종료될 수 있습니다. 2D 작업을 저장한 뒤 진행하세요. 계속할까요?')){dialog.close();return}
  const skp=/\.skp$/i.test(file.name)
+ let mode='균형 보기'
+ try{if(skp)mode=localStorage.getItem('axis.skpMode')||mode}catch{}
+ if(mode==='빠른 보기')textures=false
+ const fine=mode==='고화질 보기'&&!tight
+ if(skp)diag.push('열기 모드 · '+mode)
  if(skp)endPreview=window.axisPreview(file,true,el('s3Thumbnail'))
  if(skp&&available!==null&&available<192)textures=false
  diag.push(!textures?'재질 이미지 생략':skp&&(large||tight)?'선택 재질 보기':'기본 보기')
- const canCache=skp&&!bypass&&textures&&cache.enabled&&(available??2048)>=512
- const maxBytes=(tight?12:(available??2048)<2048?32:64)*1048576
+ const canCache=skp&&!bypass&&cache.enabled&&(available??2048)>=512
+ const maxBytes=(tight?12:Math.min(192,Math.floor((available??2048)/16)))*1048576
  const active=()=>live&&token===cache.epoch&&cache.enabled
  let fingerprint
- const verify=()=>fingerprint??=cache.digest(file,active)
+ const verify=()=>fingerprint??=cache.digest(file,active,p=>{if(live&&!status.hidden)stage("원본 검증 "+p+"%")})
  // Verify each texture against its own compressed bytes. This avoids
  // reading hundreds of megabytes of unrelated data for one visible tile.
  function imageStore(){
@@ -98,10 +118,14 @@ function open(file,textures=true,bypass=false){
  async function saveModel(data){
   if(!cacheID||!active()||data.missing||data.direct?.dropped)return
   const size=data.result?.byteLength??data.cost
-  if(!size||size>maxBytes)return
+  if(!size||size>maxBytes){diag.push('캐시 용량 제한 · '+Math.round(size/1048576)+' MiB');return}
+  if(size>32*1048576&&navigator.storage?.estimate){
+   const room=await navigator.storage.estimate()
+   if(room.quota-room.usage<size*2){diag.push('기기 저장 공간 부족 · 캐시 생략');return}
+  }
   // A sparse archive can be much cheaper to parse selectively than to
   // validate in full. Its materials still use the independent image store.
-  if(large&&size*32<file.size){diag.push('희소 모델 · 원본 선택 판독');return}
+  if(large&&size*32<file.size&&performance.now()-started<6000){diag.push('희소 모델 · 원본 선택 판독');return}
   const hash=await verify()
   if(!hash||!active())return
   const ok=await cache.put(cacheID,{hash,data},token,{hash,size})
@@ -157,8 +181,8 @@ function open(file,textures=true,bypass=false){
  host.append(canvas)
  controls=new OrbitControls(camera,canvas)
  controls.minZoom=.08;controls.maxZoom=500;controls.screenSpacePanning=true
- const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){style.render(camera,tools)}})}
- style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag})
+ const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){style.render(camera,tools);if(firstPaint){firstPaint=false;diag.push(elapsed()+' · 첫 GPU 프레임 제출 · '+renderer.info.render.calls+'회')}}})}
+ style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine})
  const ortho=camera
  const perspective=new T.PerspectiveCamera(60,1,Math.min(.025,radius/1000),radius*40+10)
  const switchTo=cam=>{
@@ -275,11 +299,11 @@ function open(file,textures=true,bypass=false){
  model.traverse(m=>{if(m.isMesh)for(const a of [].concat(m.material))a.wireframe=enabled});draw()
  }else fit(dirs[mode]?new T.Vector3(...dirs[mode]):null)
  }
- el('s3Info').textContent='삼각형 '+Math.round(triangles).toLocaleString()+'개 · '+[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'+(data.missing?' · 일부 객체 누락':'')+(missingImage?' · 이미지 일부 누락':'')+(!textures?' · 경량 보기':'')
+ el('s3Info').textContent=(skp?(textures?mode:'빠른 보기')+' · ':'')+'삼각형 '+Math.round(triangles).toLocaleString()+'개 · '+[size.x,size.z,size.y].map(v=>v.toFixed(2)).join(' × ')+' m'+(data.missing?' · 일부 객체 누락':'')+(missingImage?' · 이미지 일부 누락':'')+(!textures?' · 경량 보기':'')
  outcome=elapsed()+' · 모델 구성 완료 · '+el('s3Info').textContent
  const info=document.createElement('span')
  info.id='s3Quality';el('s3Info').append(info)
- tools=modelTools({file,materialStore,info,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
+ tools=modelTools({file,materialStore,info,fine,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
  endPreview();status.hidden=true;bar.hidden=false;layout()
  window.rememberOpened?.(file)
  diag.push(elapsed()+' · 조작 준비 · '+(fromDisk?'기기 캐시':'원본'))
@@ -294,7 +318,7 @@ function open(file,textures=true,bypass=false){
   if(canCache){
    const sample=await key
    if(sample&&active()){
-    const tier=tight?'small':large?'direct':'normal'
+    const tier='095/'+(!textures?'fast':tight?'small':fine?'fine':large?'direct':'normal')
     cacheID='skp/'+tier+'/'+sample
     materialStore=imageStore()
     const info=await cache.get(cacheID,true)
@@ -321,7 +345,7 @@ function open(file,textures=true,bypass=false){
   worker.onerror=e=>{e.preventDefault();fail('3D 판독기를 실행하지 못했습니다.')}
   watch()
   worker.onmessage=receive
-  worker.postMessage({file,textures,available,recovery})
+  worker.postMessage({file,textures,available,recovery,fine})
  }
  start().catch(()=>fail('기기에서 3D 판독기를 시작할 수 없습니다.'))
 }

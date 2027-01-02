@@ -49,7 +49,44 @@ function profiles(renderer){
   dispose(){target.dispose();material.dispose();quad.geometry.dispose()}
  }
 }
-export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag}){
+export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine}){
+ // Static SKP placements only. Restore visibility before selection and ray tests.
+ const cells=new Map(),frustum=new T.Frustum(),vp=new T.Matrix4(),hidden=[]
+ let peak=0
+ if(skp&&(large||triangles>150000)){
+  model.updateWorldMatrix(true,true)
+  model.traverse(o=>{
+   if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||cells.size>8192)return
+   const g=o.geometry
+   if(!g.boundingSphere)g.computeBoundingSphere()
+   const s=g.boundingSphere.clone().applyMatrix4(o.matrixWorld)
+   if(!(s.radius<radius/10))return
+   const k=[s.center.x,s.center.y,s.center.z].map(v=>Math.floor(v*10/radius)).join('/')
+   if(!cells.has(k))cells.set(k,{bounds:new T.Box3(),parts:[]})
+   const cell=cells.get(k)
+   cell.bounds.expandByPoint(s.center)
+   cell.max=Math.max(cell.max||0,s.radius)
+   cell.parts.push({o,s})
+  })
+  for(const cell of cells.values())cell.bounds.expandByScalar(cell.max)
+  diag.push('이동용 공간 분할 · '+cells.size+'구역')
+ }
+ function reduce(camera){
+  if(!cells.size)return
+  camera.updateMatrixWorld()
+  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
+  const scale=Math.abs(camera.projectionMatrix.elements[5])*renderer.domElement.height
+  for(const {bounds,parts} of cells.values()){
+   const outside=!frustum.intersectsBox(bounds)
+   for(const {o,s} of parts){
+    if(!o.visible)continue
+    const depth=camera.isPerspectiveCamera?Math.max(0,-s.center.dot(axis)-camera.matrixWorldInverse.elements[14]-s.radius):1
+    if(outside||s.radius*scale<depth*(fine?.45:1.25)){o.visible=false;hidden.push(o)}
+   }
+  }
+  peak=Math.max(peak,hidden.length)
+ }
+ const axis=new T.Vector3()
  const el=id=>document.getElementById('s3'+id),white=new T.Color(0xffffff)
  let paper=skp,edges=skp,preview=false,pass,settle,quality=1,closed=false
  const panel=el('StylePanel'),trigger=el('Style')
@@ -87,7 +124,7 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
   moving,
   layout(w,h){
    const split=document.body.classList.contains('paired')
-   const cap=Math.min(split?1550000:5200000,triangles>3000000?960000:tight?1350000:large||triangles>500000?3000000:5200000)
+   const cap=Math.min(split?1550000:5200000,triangles>3000000?960000:tight?1350000:large||triangles>500000?(fine?4400000:3000000):5200000)
    if(pass){pass.dispose();pass=null}
    quality=Math.min(2.5,devicePixelRatio,Math.sqrt(cap/(w*h)),renderer.capabilities.maxTextureSize/Math.max(w,h))
    resolution();renderer.setSize(w,h,false)
@@ -96,14 +133,22 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
    resolution()
    tools?.surfaces?.begin(preview)
    const outline=edges&&!preview&&!(tight&&triangles>1500000&&document.body.classList.contains("paired"))&&el('Bar').querySelector('[data-mode=wire]').getAttribute('aria-pressed')!=='true'&&el('Xray').getAttribute('aria-pressed')!=='true'
+   if(preview&&cells.size){
+    camera.updateMatrixWorld()
+    const e=camera.matrixWorldInverse.elements
+    axis.set(e[2],e[6],e[10])
+    reduce(camera)
+   }
+   try{
    if(outline){
     pass??=profiles(renderer)
     pass.render(scene,camera)
    }else renderer.render(scene,camera)
+   }finally{for(const o of hidden)o.visible=true;hidden.length=0}
    tools?.surfaces?.finish()
    tools?.update()
   },
-  report:()=>[paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2)].join(' · '),
+  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2)].join(' · '),
   dispose(){closed=true;clearTimeout(settle);stop.abort();controls.removeEventListener('change',moving);pass?.dispose();menu(false);trigger.hidden=true}
  }
 }

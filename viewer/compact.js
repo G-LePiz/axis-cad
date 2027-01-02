@@ -5,6 +5,22 @@ const table=Uint32Array.from({length:256},(_,i)=>{
  for(let b=0;b<8;b++)i=i&1?(i>>>1)^0xedb88320:i>>>1
  return i
 })
+// Eight interleaved CRC tables keep the ZIP integrity check on every byte.
+const advance=v=>table[v&255]^(v>>>8)
+const t1=table.map(advance),t2=t1.map(advance),t3=t2.map(advance)
+const t4=t3.map(advance),t5=t4.map(advance),t6=t5.map(advance),t7=t6.map(advance)
+function crcBlock(hash,value){
+ const view=new DataView(value.buffer,value.byteOffset,value.byteLength)
+ let j=0
+ for(;j+8<=value.length;j+=8){
+  const x=hash^view.getUint32(j,true)
+  const y=view.getUint32(j+4,true)
+  hash=t7[x&255]^t6[(x>>>8)&255]^t5[(x>>>16)&255]^t4[x>>>24]^
+   t3[y&255]^t2[(y>>>8)&255]^t1[(y>>>16)&255]^table[y>>>24]
+ }
+ for(;j<value.length;j++)hash=table[(hash^value[j])&255]^(hash>>>8)
+ return hash
+}
 export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  const read=async(at,n)=>{
  if(at<0||at+n>file.size)invalid()
@@ -65,26 +81,49 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  }
  if(!found)invalid()
  stage('경량 판독 · 선택 항목 '+(bytes/MiB).toFixed(2)+' MiB · 압축 해제 '+(total/MiB).toFixed(2)+' MiB')
- for(const {local,name,main,packed,size,crc,method} of selected){
- const h=await read(local,30)
+ // Keep inflation sequential, prefetch only bounded groups of header reads.
+ let headers
+ for(let i=0;i<selected.length;i++){
+ if(i%8===0)headers=await Promise.all(selected.slice(i,i+8).map(e=>read(e.local,30)))
+ const {local,name,main,packed,size,crc,method}=selected[i]
+ const h=headers[i%8]
  if(h.getUint32(0,true)!==0x04034b50||h.getUint16(8,true)!==method)invalid()
  const off=local+30+h.getUint16(26,true)+h.getUint16(28,true)
  if(off+packed>at)invalid()
  const blob=file.slice(off,off+packed)
  async function* inflate(){
- const stream=method===0?blob.stream():blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))
+ // Highly compressed entries can inflate hundreds of MiB in one browser
+ // callback. Feed small input windows under downstream backpressure.
+ let input=blob.stream()
+ if(main&&method===8&&size>32*MiB&&size>packed*12){
+  const source=input.getReader()
+  let data,at=0
+  input=new ReadableStream({
+   async pull(controller){
+    if(!data||at>=data.length){
+     const part=await source.read()
+     if(part.done){controller.close();return}
+     data=part.value;at=0
+    }
+    controller.enqueue(data.subarray(at,at+16384))
+    at+=16384
+   },
+   cancel(){return source.cancel()}
+  })
+ }
+ const stream=method===0?input:input.pipeThrough(new DecompressionStream('deflate-raw'))
  const reader=stream.getReader()
- let pos=0,hash=-1,next=32*MiB
+ let pos=0,hash=-1,next=4*MiB
  try{
  while(true){
  const {done,value}=await reader.read()
  if(done)break
  if(pos+value.length>size){await reader.cancel();invalid()}
  pos+=value.length
- for(let j=0;j<value.length;j++)hash=table[(hash^value[j])&255]^(hash>>>8)
+ hash=crcBlock(hash,value)
  if(main&&pos>=next){
  stage('모델 판독 '+Math.floor(pos*100/size)+'% · '+Math.floor(pos/MiB)+' MiB')
- next=pos+Math.max(32*MiB,size/30)
+ next=pos+Math.max(4*MiB,size/60)
  }
  yield value
  }
@@ -148,7 +187,7 @@ export async function readImage(file,ref,limit,maxPixels,active,store,hit){
    if(done)break
    if(!active()||pos+value.length>size)invalid()
    bytes.set(value,pos)
-   for(let j=0;j<value.length;j++)hash=table[(hash^value[j])&255]^(hash>>>8)
+   hash=crcBlock(hash,value)
    pos+=value.length
    if(value.length&&(pos>>20)!==((pos-value.length)>>20))await new Promise(r=>setTimeout(r,0))
   }

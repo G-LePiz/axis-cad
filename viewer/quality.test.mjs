@@ -37,3 +37,15 @@ assert(full.transfer.includes(prim.uvs.buffer))
 assert(!low.transfer.includes(prim.uvs.buffer))
 assert.equal(low.direct.dropped,1)
 console.log('SKP texture index, decode limits and UV budget passed')
+
+// Different placements retain distinct tags, but immutable buffers can be shared.
+const largePrim=()=>({...prim,positions:new Float32Array(96),normals:new Float32Array(96).fill(1),uvs:new Float32Array(64),indices:new Uint32Array(96)})
+const a=largePrim(),b=largePrim(),c=largePrim()
+c.positions[7]=1
+const packed=packScene({...scene,meshResources:[{id:1,primitives:[a,b,c]}]},[{}],1024)
+const [first,copy,changed]=packed.direct.resources[0][1]
+assert.equal(first.uv,copy.uv)
+assert.equal(first.positions,copy.positions)
+assert.notEqual(first.positions,changed.positions)
+assert(packed.direct.saved>0)
+console.log('SKP shared buffers and distinct vertex data passed')

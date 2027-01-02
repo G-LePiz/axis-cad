@@ -3,11 +3,11 @@ import {readImage} from './compact.js'
 
 // Track materials actually submitted to WebGL. Off-screen textures can be
 // dropped without changing the model or indexing every triangle again.
-export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
+export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
  const MiB=1048576,free=available??2048
- const budget=(free<192?0:free<512?8:free<1024?16:free<2048?36:72)*MiB
+ const budget=(free<192?0:free<512?8:free<1024?16:free<2048?36:fine?108:72)*MiB
  const maxPixels=(free<1024?8:24)*MiB
- const refs=new Map(),targets=[],failed=new Set(),cache=new Map()
+ const refs=new Map(),targets=new Map(),failed=new Set(),cache=new Map()
  let hits=0,visible=new Set(),used=0,timer,busy=false,closed=false,moving=false,limited=false
  const enabled=()=>maps.getAttribute('aria-pressed')==='true'
  function seen(r,s,c,g,m){
@@ -18,7 +18,8 @@ export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps
   const m=o.material,ref=m?.userData?.axisImage
   if(!ref)continue
   if(!refs.has(ref.local))refs.set(ref.local,ref)
-  targets.push({o,m})
+  if(!targets.has(ref.local))targets.set(ref.local,[])
+  targets.get(ref.local).push({o,m})
   o.onBeforeRender=seen
  }
  if(!refs.size)return null
@@ -39,7 +40,7 @@ export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps
  }
  function apply(key,tex){
   const changed=new Set()
-  for(const {o,m} of targets){
+  for(const {o,m} of targets.get(key)||[]){
    if(m.userData.axisImage.local!==key)continue
    for(const mat of [m,o.material])if(!changed.has(mat)){changed.add(mat);attach(mat,tex)}
   }
@@ -59,7 +60,7 @@ export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps
   let id
   for(const key of visible)if(!cache.has(key)&&!failed.has(key)){id=key;break}
   if(id===undefined)return
-  const limit=Math.min(free<1024?768:2048,renderer.capabilities.maxTextureSize,
+  const limit=Math.min(free<1024?768:fine?3072:2048,renderer.capabilities.maxTextureSize,
    Math.max(128,2**Math.floor(Math.log2(Math.sqrt(budget/(6*Math.max(1,visible.size)))))))
   for(const key of cache.keys()){
    if(used+6*limit*limit<=budget&&cache.size<256)break
@@ -94,6 +95,6 @@ export function surfaceCache({file,materialStore,available,meshes,savedMaps,maps
   begin(move){moving=move;visible.clear()},
   finish:schedule,
   report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개 · 재질 캐시 '+hits+'개',
-  dispose(){closed=true;clearTimeout(timer);for(const {o} of targets)o.onBeforeRender=()=>{}}
+  dispose(){closed=true;clearTimeout(timer);for(const group of targets.values())for(const {o} of group)o.onBeforeRender=()=>{}}
  }
 }

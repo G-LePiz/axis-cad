@@ -1,11 +1,11 @@
 import {packScene} from './direct.js'
 import {compact} from './compact.js'
 import {axisPalette,axisUnused,axisScene,buildInstancedScene,toInstancedGLB} from '../out/tagged.mjs'
-self.onmessage=async({data:{file,textures,available,recovery}})=>{
+self.onmessage=async({data:{file,textures,available,recovery,fine}})=>{
  try{
  const skp=/\.skp$/i.test(file.name)
  const axisStage=stage=>self.postMessage({stage})
- const defer=skp&&textures&&(file.size>64*1048576||available!=null&&available<1024)
+ const defer=skp&&textures&&(file.size>24*1048576||available!=null&&available<1024)
  let part=skp&&(!textures||defer)?await compact(file,axisStage,32*1048576,defer):null
  const axisBudget=available==null?3000000:Math.max(750000,Math.min(6000000,available*1500))
  let axisOmit
@@ -29,7 +29,7 @@ self.onmessage=async({data:{file,textures,available,recovery}})=>{
  missing=scene.unreadRootEntities||0
  self.postMessage({stage:'면과 재질 준비 중'})
  if(!textures||defer&&part){
- const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene),defer?Math.min(64,Math.max(4,(available??2048)/48))*1048576:0)
+ const {direct,transfer,bytes,instances}=packScene(scene,axisPalette(scene),defer?Math.min(fine?96:64,Math.max(4,(available??2048)/(fine?32:48)))*1048576:0)
  if(direct.saved)axisStage("공유 버퍼 절감 "+(direct.saved/1048576).toFixed(2)+" MiB")
  direct.skipped=part?.skipped||0
  axisStage('경량 메시 직접 전송 · '+(bytes/1048576).toFixed(2)+' MiB · 정의 '+direct.resources.length+'개 · 노드 '+instances+'개')
