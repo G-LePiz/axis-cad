@@ -423,3 +423,32 @@ aside #areaPreview{padding:10px}
 .measure #items #measureMore{flex-direction:row;height:46px;margin-top:8px;border:1px solid var(--edge);background:transparent;color:#75ecd8}
 @media(min-width:600px) and (min-height:600px){#measureRest .measureGroup{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-height:460px){.measureGroup{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* Touch and motion. Drawing pan and zoom are never animated. */
+body:not(.still) button:enabled:active{transform:scale(.93)}
+body:not(.still) #bar{position:relative}
+body:not(.still) #bar::before{content:"";position:absolute;left:0;top:0;width:var(--mark-w,0);height:var(--mark-h,0);opacity:var(--mark-o,0);transform:translate(var(--mark-x,0),var(--mark-y,0));border-radius:12px;background:linear-gradient(160deg,#225edd,#1542a1);box-shadow:inset 0 0 0 1px #4a85ff;pointer-events:none;transition:transform 200ms var(--ease),width 200ms var(--ease),height 200ms var(--ease)}
+body:not(.still) #bar button{position:relative}
+body:not(.still) #bar button.on{background:transparent;box-shadow:none}
+@media(max-width:599px){body:not(.still) :is(#panel,#updateDialog)[open]{animation:axisSheet 250ms var(--ease)}}
+@media(min-width:600px){body:not(.still) :is(#panel,#updateDialog)[open]{animation:axisPop 200ms var(--ease)}}
+@keyframes axisSheet{from{transform:translateY(100%)}to{transform:none}}
+@keyframes axisPop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+
+/* File home: opening on the left, recent drawings on the right of the fold. */
+#homeMore{display:none}
+@media(min-width:840px) and (min-height:600px){
+ #fileHome main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto auto 1fr;column-gap:48px;align-content:start;max-width:1216px}
+ #fileHome .homeTop{grid-column:1/-1}
+ #fileHome h1{grid-area:2/1}
+ .homeChoices{grid-area:3/1}
+ #homeHint{grid-area:4/1}
+ #homeMore{grid-area:5/1;display:grid;gap:12px;align-self:start;margin-top:14px}
+ #fileHome #homeMore button{border:1px solid var(--edge);border-radius:16px;background:#142440;min-height:52px;color:#dceaff}
+ #fileHome .recentHeading{grid-area:2/2;margin:0;align-self:center}
+ #fileHome #homeList{grid-area:3/2/7/2;align-content:start}
+ #fileHome #homeList:not(.tilesView){grid-template-columns:minmax(0,1fr)}
+ #fileHome #homeList.tilesView{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+ #fileHome .homeChoices button{grid-template-columns:1fr;padding:22px;min-height:190px;align-content:space-between}
+ #fileHome .homeChoices svg{grid-row:auto;width:52px;height:52px}
+ #fileHome .homeChoices small{grid-column:auto}
+}

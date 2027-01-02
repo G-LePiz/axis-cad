@@ -870,6 +870,8 @@ if(window.Device?.recentFiles){
  homeDwg.onclick=()=>openLibrary('dwg')
  homeSkp.onclick=()=>openLibrary('skp')
  homeEditor.onclick=()=>{homeFormat='';fileHome.hidden=true}
+ homeDevice.onclick=()=>{homeFormat='';startDrawing('기기 파일')}
+ homeNew.onclick=async()=>{const before=rows;homeFormat='';await startDrawing('새 도면');if(rows!==before)fileHome.hidden=true}
  showFileHome()
 }
 
@@ -944,12 +946,23 @@ libraryManual.onclick=()=>pickHomeFile(libraryFormat)
 librarySearch.oninput=filterLibrary
 libraryMore.onclick=appendLibrary
 
+// One highlight follows the selected tool. It is a pseudo element, so the toolbar's children stay as they are.
+function moveToolMark(){
+ const on=bar.querySelector('button.on')
+ bar.style.setProperty('--mark-o',on?1:0)
+ if(!on)return
+ for(const [k,v] of [['x',on.offsetLeft],['y',on.offsetTop],['w',on.offsetWidth],['h',on.offsetHeight]])bar.style.setProperty('--mark-'+k,v+'px')
+}
+new MutationObserver(moveToolMark).observe(bar,{subtree:true,attributes:true,attributeFilter:['class']})
+new ResizeObserver(moveToolMark).observe(bar)
+
 // Compact and expanded layouts share one set of controls and one drawing surface.
 function updateFileView(){
  for(const [list,button] of [[homeList,recentView],[libraryRows,fileView]]){
-  list.classList.toggle('tilesView',deskState.grid)
-  button.replaceChildren(menuIcon(deskState.grid?'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10':'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'))
-  button.append(deskState.grid?'목록':'격자')
+  const tiles=list===homeList&&wideHome.matches?!deskState.wideList:deskState.grid
+  list.classList.toggle('tilesView',tiles)
+  button.replaceChildren(menuIcon(tiles?'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10':'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'))
+  button.append(tiles?'목록':'격자')
  }
 }
 function sortFiles(){
@@ -958,7 +971,10 @@ function sortFiles(){
 }
 fileOrder.selectedIndex=deskState.order
 fileOrder.onchange=()=>{deskState.order=fileOrder.selectedIndex;sortFiles();filterLibrary();applyDesk()}
-recentView.onclick=fileView.onclick=()=>{deskState.grid=!deskState.grid;updateFileView();applyDesk()}
+const wideHome=matchMedia('(min-width:840px) and (min-height:600px)')
+recentView.onclick=()=>{const key=wideHome.matches?'wideList':'grid';deskState[key]=!deskState[key];updateFileView();applyDesk()}
+fileView.onclick=()=>{deskState.grid=!deskState.grid;updateFileView();applyDesk()}
+wideHome.addEventListener('change',updateFileView)
 updateFileView()
 railSize.oninput=()=>document.body.style.setProperty('--rail',railSize.value+'px')
 railSize.onchange=()=>{deskState.width=+railSize.value;applyDesk()}
