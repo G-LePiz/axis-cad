@@ -1119,7 +1119,7 @@ new MutationObserver(renderChip).observe(info,{childList:true,characterData:true
 renderChip()
 headRedo.onclick=()=>redoSide.click()
 zoomIn.onclick=()=>zoom(1.5);zoomOut.onclick=()=>zoom(1/1.5);zoomAll.onclick=()=>fit()
-sideCsv.onclick=()=>records.length?exportLog():say('아직 측정한 값이 없습니다')
+sideCsv.onclick=()=>paper?dispatchSheetTool('CSV 저장'):exportLog()
 navSite.onclick=()=>siteBtn.click()
 // 더보기 keeps what the five-button phone toolbar leaves out, and the view menu everywhere.
 // Where the tool list is shortened, 보기 reads 더보기; on a phone it also holds the tools left out.

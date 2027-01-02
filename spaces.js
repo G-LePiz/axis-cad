@@ -124,7 +124,7 @@ function changeSpace(s){
  if(!paper)modelView={x:x-W/2,y:y-H/2,k,autoFit,overview}
  dropSheet()
  if(paper)paper.index=null
- paper=s;for(let el of document.querySelectorAll('#bar button:nth-child(n+2):nth-child(-n+5):not(:nth-child(4)),#undo,aside>button'))el.disabled=!!s;document.body.classList.toggle('paper',!!paper)
+ paper=s;for(let el of document.querySelectorAll('#bar button:nth-child(n+2):nth-child(-n+5):not(:nth-child(4)),#undo,aside>button:not(#sideCsv)'))el.disabled=!!s;document.body.classList.toggle('paper',!!paper)
  spaceBtn.textContent=s?s.name:'모델'
  updateTabs()
  paperFuture=[];paperStart=null
@@ -138,6 +138,7 @@ function changeSpace(s){
  }
 }
 async function selectSheet(i){
+ if(!project)return
  const waiting=!!Object.getOwnPropertyDescriptor(project.sheets,i)?.get
  const ownBusy=waiting&&!busy.open
  try{
