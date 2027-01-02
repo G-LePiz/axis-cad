@@ -413,7 +413,7 @@ function measureMenu(){
  if(t==='통계')return stats()
  listResults()
  },(paper?paper.name+' · 같은 뷰에서 측정 · 기록 '+paperMarks.length+'개':(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개'))
- panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<12?3:i-8))
+ panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<12?glyphs.length-12+i:i-8))
 }
 function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
 function scaleMenu(){
@@ -581,6 +581,8 @@ const glyphs=[
 'M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5']
 glyphs.push('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 17h7m-3-3v7','M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6M10 7v6','M3 21V4h18v17M8 21V9h8v12M3 21h18')
 glyphs.push('M3 4v16M21 4v16M2 16h20M1 18l4-4m14 4 4-4M9 9h6','M4 3h11l5 5v13H4zM14 3v6h6M12 11v7m-3-3 3 3 3-3')
+// 직사각형 · 자동 면적 · 거리점 · 치수선 정렬 · 공간 · 치수로 면적 · 가로×세로 · 물량
+glyphs.push('M4 6h16v12H4zM2 4h4v4H2zM18 16h4v4h-4z','M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M12 7l1.5 3.5L17 12l-3.5 1.5L12 17l-1.5-3.5L7 12l3.5-1.5z','M3 18h18M3 15v6M21 15v6M12 3v11M9 6l3-3 3 3M9 11l3 3 3-3','M4 2v20M8 7h13M8 5v4m13-4v4M8 17h8m-8-2v4m8-4v4','M3 3h18v18H3zM12 3v18M3 12h9m0 3h9','M9 3h12v12H9zM9 20h12M9 18v4m12-4v4M4 3v12M2 3h4m-4 12h4','M4 4l6 6m0-6-6 6M15 3v8M3 18h18M6 15l-3 3 3 3m12-6 3 3-3 3','M5 2h14v20H5zM8 6h8M8 11h1m3 0h1m3 0h.5M8 15h1m3 0h1m3 0h.5M8 18h5m3 0h.5')
 function addGlyph(el,i){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path')
  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');path.setAttribute('d',glyphs[i]);svg.append(path);el.prepend(svg)

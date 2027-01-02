@@ -48,7 +48,7 @@ body.day #stage :is(#actions,#hud,#liveMeasure){filter:hue-rotate(-180deg) inver
  body.reverse{grid-template-columns:minmax(0,1fr) 84px}
  body.reverse nav{grid-column:2}
 }
-@media(min-width:840px) and (min-height:560px){
+@media(min-width:840px) and (min-height:560px),(min-width:720px) and (min-height:900px){
  body{grid-template-columns:84px minmax(0,1fr) clamp(176px,18vw,240px)}
  aside{display:flex;flex-direction:column;gap:9px;grid-column:3;grid-row:2/5;background:#101f33;padding:16px 12px;overflow:auto;border-left:1px solid #294252}
  aside h3,aside pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -312,7 +312,7 @@ button:disabled{opacity:.58}
  #fileHome .homeChoices svg{grid-row:1/3;width:64px;height:64px;margin:0}
  #fileHome .homeChoices small{grid-column:2}
 }
-@media(min-width:840px) and (min-height:560px),(min-width:1000px) and (min-height:460px){
+@media(min-width:840px) and (min-height:560px),(min-width:1000px) and (min-height:460px),(min-width:720px) and (min-height:900px){
  body:not(.paired):not(.focusMode){grid-template-columns:84px minmax(0,1fr) min(var(--rail),32vw)}
  body.reverse:not(.paired):not(.focusMode){grid-template-columns:min(var(--rail),32vw) minmax(0,1fr) 84px}
  #railWidth{display:flex;align-items:center;gap:8px;color:var(--label);font-size:12px;flex:none;white-space:nowrap}
@@ -404,3 +404,12 @@ aside #areaPreview{padding:10px}
 @media (prefers-reduced-motion:reduce){
  body *,body *::before,body *::after{transition-duration:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
 }
+/* Unfolded foldables and tablets: larger rail targets, whole measure menu in view. */
+@media(min-width:600px) and (min-height:600px){
+ body:not(.paired) nav button{flex-basis:68px;font-size:13px!important}
+ body:not(.paired) nav button svg{width:26px;height:26px}
+ dialog.measure #items{grid-template-columns:repeat(4,minmax(0,1fr))}
+ dialog.measure #items button{height:60px;font-size:13px}
+ dialog.measure #items button:nth-child(n+13){height:48px}
+}
+@media(min-width:700px) and (min-height:600px){dialog.measure{width:min(500px,64vw);max-height:94dvh}}
