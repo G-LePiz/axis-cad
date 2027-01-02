@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {compact,readImage} from './compact.js'
 import {packScene} from './direct.js'
+import {instanceBatches} from './style.js'
+import * as T from 'three'
 
 // Minimal archive with a PNG header. Stub only the browser's decode operation.
 const file=new Blob([execFileSync('python3',['-c',String.raw`
@@ -23,7 +25,7 @@ const read=(image=ref,max=320000,active=true)=>readImage(file,image,512,max,()=>
 const opts=await read()
 assert.deepEqual([opts.resizeWidth,opts.resizeHeight],[512,256])
 await assert.rejects(read({...ref,crc:ref.crc^1}),/crc/)
-await assert.rejects(read(ref,319999),/image/)
+await assert.rejects(read(ref,319999),/pixels/)
 await assert.rejects(read(ref,320000,false))
 await assert.rejects(read({...ref,size:16777217}),/archive/)
 assert.equal(decodes,1)
@@ -49,3 +51,53 @@ assert.equal(first.positions,copy.positions)
 assert.notEqual(first.positions,changed.positions)
 assert(packed.direct.saved>0)
 console.log('SKP shared buffers and distinct vertex data passed')
+
+// Render batching must preserve independent selection and visibility.
+{
+ const scene=new T.Scene(),model=new T.Group(),group=new T.Group()
+ scene.add(model);model.add(group)
+ model.position.set(-2,3,5)
+
+ const geo=new T.BoxGeometry(),mat=new T.MeshStandardMaterial()
+ const meshes=Array.from({length:9},(_,i)=>{
+  const source=new T.Mesh(geo,mat)
+  source.position.x=i/10
+  group.add(source)
+  return source
+ })
+ meshes[7].scale.x=-1
+ meshes[8].material=mat.clone()
+ meshes[8].material.transparent=true
+ const batches=instanceBatches(scene,model,30)
+ const [batch]=scene.children.filter(o=>o.isInstancedMesh)
+ assert.equal(batches.batches,1)
+ assert.equal(batches.saved,6)
+
+ const matrix=new T.Matrix4()
+ batches.begin()
+ assert.equal(batch.count,7)
+ assert.equal(meshes[0].visible,false)
+ assert.equal(meshes[7].visible,true)
+ assert.equal(meshes[8].visible,true)
+ batch.getMatrixAt(0,matrix)
+ assert.deepEqual(matrix.elements,meshes[0].matrixWorld.elements)
+ batches.end()
+ assert(meshes.every(o=>o.visible))
+
+ meshes[0].visible=false
+ meshes[1].material=mat.clone()
+ batches.begin()
+ assert.equal(batch.count,5)
+ assert.equal(meshes[1].visible,true)
+ batches.end()
+ assert.equal(meshes[0].visible,false)
+ assert.equal(meshes[2].visible,true)
+
+ group.visible=false
+ batches.begin()
+ assert.equal(batch.visible,false)
+ batches.end()
+ batches.dispose()
+ assert.deepEqual(scene.children,[model])
+ console.log('GPU batches preserve transforms, individual visibility and material overrides')
+}

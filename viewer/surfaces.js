@@ -7,8 +7,10 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
  const MiB=1048576,free=available??2048
  const budget=(free<192?0:free<512?8:free<1024?16:free<2048?36:fine?108:72)*MiB
  const maxPixels=(free<1024?8:24)*MiB
- const refs=new Map(),targets=new Map(),failed=new Set(),cache=new Map()
+ const refs=new Map(),targets=new Map(),failed=new Map(),cache=new Map()
  let hits=0,visible=new Set(),used=0,timer,busy=false,closed=false,moving=false,limited=false
+ let firstTexture=0,totalDecode=0,lastMotion=performance.now()
+ const previewFirst=fine&&free>=2048&&file.size>128*MiB
  const enabled=()=>maps.getAttribute('aria-pressed')==='true'
  function seen(r,s,c,g,m){
   const ref=m.userData.axisImage
@@ -59,15 +61,26 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
   if(closed||moving||!enabled())return
   let id
   for(const key of visible)if(!cache.has(key)&&!failed.has(key)){id=key;break}
-  if(id===undefined)return
   const limit=Math.min(free<1024?768:fine?3072:2048,renderer.capabilities.maxTextureSize,
    Math.max(128,2**Math.floor(Math.log2(Math.sqrt(budget/(6*Math.max(1,visible.size)))))))
+  let prior
+  if(id===undefined&&previewFirst){
+   for(const key of visible){
+    const entry=cache.get(key)
+    if(entry?.preview&&limit>entry.edge*1.35){id=key;prior=entry;break}
+   }
+   if(prior&&performance.now()-lastMotion<650){timer=setTimeout(pump,650);return}
+  }
+  if(id===undefined)return
+  const target=previewFirst&&!prior?Math.min(768,limit):limit
   for(const key of cache.keys()){
-   if(used+6*limit*limit<=budget&&cache.size<256)break
+   if(used+(prior?0:6*target*target)<=budget&&(prior||cache.size<256))break
    if(!visible.has(key))evict(key)
   }
-  const allowed=Math.min(limit,Math.floor(Math.sqrt((budget-used)/6)))
-  if(allowed<128||cache.size>=256){limited=true;update();return}
+  const allowed=Math.min(target,Math.floor(Math.sqrt((budget-used+(prior?.bytes||0))/6)))
+  if(allowed<128||!prior&&cache.size>=256){limited=true;update();return}
+  if(prior)prior.preview=false
+  const start=performance.now()
   busy=true
   let bitmap
   try{
@@ -75,16 +88,26 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
    const store=materialStore&&ref.size<=2*MiB&&ref.packed<=2*MiB?materialStore:null
    bitmap=await readImage(file,ref,allowed,maxPixels,()=>!closed,store,()=>hits++)
    const bytes=bitmap.width*bitmap.height*6
-   if(closed||used+bytes>budget){bitmap.close();return}
+   if(closed||used+bytes-(prior?.bytes||0)>budget){bitmap.close();return}
    const tex=new T.Texture(bitmap)
    tex.colorSpace=T.SRGBColorSpace;tex.flipY=false
    tex.wrapS=tex.wrapT=T.RepeatWrapping
    tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
    tex.needsUpdate=true
-   cache.set(id,{tex,bytes});used+=bytes
+   const edge=Math.max(bitmap.width,bitmap.height)
+   cache.set(id,{tex,bytes,edge,preview:previewFirst&&!prior&&target<limit&&edge>=allowed-1})
+   used+=bytes-(prior?.bytes||0)
    apply(id,tex)
-  }catch{if(!closed)failed.add(id)}
+   if(prior){prior.tex.dispose();prior.tex.image.close()}
+   if(!firstTexture){firstTexture=1;diag.push('첫 재질 표시 · 판독·디코딩 '+Math.round(performance.now()-start)+' ms')}
+  }catch(error){
+   if(!closed){
+    const reason={pixels:'원본 픽셀 한도',image:'이미지 형식',crc:'CRC 불일치',archive:'ZIP 구조'}[error.message]||'이미지 디코딩'
+    failed.set(id,reason)
+   }
+  }
   finally{
+   totalDecode+=performance.now()-start
    busy=false
    if(!closed){update();draw()}
   }
@@ -92,9 +115,9 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
  diag.push('보이는 재질 우선 · '+refs.size+'개 · 이미지 예산 '+budget/MiB+' MiB · 판독 제한 '+skipped+'개 · UV 생략 '+dropped+'개')
  update()
  return {
-  begin(move){moving=move;visible.clear()},
+  begin(move){moving=move;if(move)lastMotion=performance.now();visible.clear()},
   finish:schedule,
-  report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개 · 재질 캐시 '+hits+'개',
+  report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개'+(failed.size?' ('+[...new Set(failed.values())].join(', ')+')':'')+' · 재질 캐시 '+hits+'개 · 디코딩 누계 '+Math.round(totalDecode)+' ms',
   dispose(){closed=true;clearTimeout(timer);for(const group of targets.values())for(const {o} of group)o.onBeforeRender=()=>{}}
  }
 }

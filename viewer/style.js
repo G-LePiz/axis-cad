@@ -44,15 +44,90 @@ function profiles(renderer){
    uniforms.lens.value.set(camera.near,camera.far,camera.isPerspectiveCamera?1:0)
    renderer.setRenderTarget(target)
    try{renderer.render(scene,camera)}finally{renderer.setRenderTarget(null)}
+   const calls=renderer.info.render.calls
    renderer.render(screen,eye)
+   return calls+renderer.info.render.calls
   },
   dispose(){target.dispose();material.dispose();quad.geometry.dispose()}
  }
 }
-export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine}){
+// Render repeated opaque geometry together. Keep the original meshes in
+// the scene for ray casting, individual selection and section calculations.
+export function instanceBatches(scene,model,radius){
+ const groups=new Map()
+ const origin=new T.Vector3()
+ model.updateWorldMatrix(true,true)
+ model.traverse(o=>{
+  const material=o.material
+  if(o.type!=='Mesh'||!material?.isMeshStandardMaterial||material.transparent||
+   material.opacity<1||material.alphaTest>0||o.morphTargetInfluences||o.matrixWorld.determinant()<=0)return
+  origin.setFromMatrixPosition(o.matrixWorld)
+  const cell=[origin.x,origin.y,origin.z].map(x=>Math.floor(x*6/radius)).join('/')
+  const key=o.geometry.id+'/'+material.id+'/'+o.renderOrder+'/'+cell
+  if(!groups.has(key))groups.set(key,[])
+  groups.get(key).push(o)
+ })
+ const batches=[]
+ const hidden=[]
+ let saved=0,peak=0
+ for(const sources of groups.values()){
+  if(sources.length<4)continue
+  const first=sources[0]
+  const mesh=new T.InstancedMesh(first.geometry,first.material,sources.length)
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.renderOrder=first.renderOrder
+  sources.forEach((o,i)=>mesh.setMatrixAt(i,o.matrixWorld))
+  mesh.computeBoundingSphere()
+  mesh.visible=false
+  mesh.onBeforeRender=(...args)=>first.onBeforeRender(...args)
+  scene.add(mesh)
+  batches.push({mesh,sources,previous:sources,selected:[]})
+  saved+=sources.length-1
+ }
+ return {
+  batches:batches.length,saved,
+  begin(){
+   let reduction=0
+   for(const batch of batches){
+    const {mesh,sources,selected}=batch
+    if(mesh.material.transparent||mesh.material.opacity<1||mesh.material.wireframe)continue
+    selected.length=0
+    for(const source of sources){
+     if(source.material!==mesh.material||!source.visible)continue
+     let parent=source.parent
+     while(parent?.visible)parent=parent.parent
+     if(!parent)selected.push(source)
+    }
+    if(selected.length<4)continue
+    if(selected.length!==batch.previous.length||selected.some((o,i)=>o!==batch.previous[i])){
+     selected.forEach((o,i)=>mesh.setMatrixAt(i,o.matrixWorld))
+     mesh.instanceMatrix.needsUpdate=true
+     batch.previous=selected.slice()
+    }
+    for(const o of selected){o.visible=false;hidden.push(o)}
+    mesh.count=selected.length
+    mesh.visible=true
+    reduction+=selected.length-1
+   }
+   peak=Math.max(peak,reduction)
+  },
+  end(){
+   for(const o of hidden)o.visible=true
+   hidden.length=0
+   for(const {mesh} of batches)mesh.visible=false
+  },
+  report:()=>peak,
+  dispose(){for(const {mesh} of batches){scene.remove(mesh);mesh.dispose()}}
+ }
+}
+
+export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine,available}){
  // Static SKP placements only. Restore visibility before selection and ray tests.
  const cells=new Map(),frustum=new T.Frustum(),vp=new T.Matrix4(),hidden=[]
  let peak=0
+ let batching,frames=0,previousFrame=0,slowFrames=0,fastFrames=0
+ const startScale=available!=null&&available<768?.52:.66
+ let motionScale=startScale
  if(skp&&(large||triangles>150000)){
   model.updateWorldMatrix(true,true)
   model.traverse(o=>{
@@ -88,7 +163,7 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
  }
  const axis=new T.Vector3()
  const el=id=>document.getElementById('s3'+id),white=new T.Color(0xffffff)
- let paper=skp,edges=skp,preview=false,pass,settle,quality=1,closed=false
+ let paper=skp,edges=skp,preview=skp&&(large||triangles>500000),pass,settle,quality=1,closed=false
  const panel=el('StylePanel'),trigger=el('Style')
  const stop=new AbortController(),on=(target,fn)=>target.addEventListener('click',fn,{signal:stop.signal})
  function menu(open){trigger.setAttribute('aria-expanded',String(open));panel.hidden=!open}
@@ -108,7 +183,7 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
  }
  apply()
  function resolution(){
-  const ratio=preview?quality*.66:quality
+  const ratio=preview?quality*motionScale:quality
   if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio)
  }
  function moving(){
@@ -119,7 +194,8 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
   draw()
  }
  controls.addEventListener('change',moving)
- diag.push('정지 시 고화질 · 이동 중 66% · 화면 깊이 윤곽선')
+ diag.push('정지 시 고화질 · 이동 시작 배율 '+Math.round(startScale*100)+'% · 화면 깊이 윤곽선')
+ if(preview)settle=setTimeout(()=>{preview=false;draw()},170)
  return {
   moving,
   layout(w,h){
@@ -130,6 +206,18 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
    resolution();renderer.setSize(w,h,false)
   },
   render(camera,tools){
+   const now=performance.now(),span=now-previousFrame
+   if(preview&&span<180){
+    if(span>30){slowFrames++;fastFrames=0}
+    else if(span<20){fastFrames++;slowFrames=0}
+    if(slowFrames>=5){motionScale=Math.max(.38,motionScale-.08);slowFrames=0}
+    if(fastFrames>=10){motionScale=Math.min(startScale,motionScale+.05);fastFrames=0}
+   }else{slowFrames=0;fastFrames=0}
+   previousFrame=now
+   if(++frames===2&&skp&&(large||triangles>150000)){
+    batching=instanceBatches(scene,model,radius)
+    diag.push('GPU 인스턴싱 · '+batching.batches+'개 묶음 · 최대 '+batching.saved+'회 호출 절감')
+   }
    resolution()
    tools?.surfaces?.begin(preview)
    const outline=edges&&!preview&&!(tight&&triangles>1500000&&document.body.classList.contains("paired"))&&el('Bar').querySelector('[data-mode=wire]').getAttribute('aria-pressed')!=='true'&&el('Xray').getAttribute('aria-pressed')!=='true'
@@ -139,16 +227,19 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
     axis.set(e[2],e[6],e[10])
     reduce(camera)
    }
+   let calls
    try{
+   batching?.begin()
    if(outline){
     pass??=profiles(renderer)
-    pass.render(scene,camera)
-   }else renderer.render(scene,camera)
-   }finally{for(const o of hidden)o.visible=true;hidden.length=0}
+    calls=pass.render(scene,camera)
+   }else{renderer.render(scene,camera);calls=renderer.info.render.calls}
+   }finally{batching?.end();for(const o of hidden)o.visible=true;hidden.length=0}
    tools?.surfaces?.finish()
    tools?.update()
+   return calls
   },
-  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2)].join(' · '),
-  dispose(){closed=true;clearTimeout(settle);stop.abort();controls.removeEventListener('change',moving);pass?.dispose();menu(false);trigger.hidden=true}
+  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2),'이동 배율 '+motionScale.toFixed(2),'GPU 호출 최대 절감 '+(batching?.report()||0)+'회'].join(' · '),
+  dispose(){closed=true;clearTimeout(settle);stop.abort();controls.removeEventListener('change',moving);pass?.dispose();batching?.dispose();menu(false);trigger.hidden=true}
  }
 }

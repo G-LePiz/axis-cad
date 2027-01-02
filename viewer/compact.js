@@ -21,7 +21,7 @@ function crcBlock(hash,value){
  for(;j<value.length;j++)hash=table[(hash^value[j])&255]^(hash>>>8)
  return hash
 }
-export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
+export async function compact(file,stage=()=>{},threshold=32*MiB,images=false,parallel=false){
  const read=async(at,n)=>{
  if(at<0||at+n>file.size)invalid()
  return new DataView(await file.slice(at,at+n).arrayBuffer())
@@ -43,7 +43,7 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  const dir=await read(at,len),decoder=new TextDecoder(),entries=Object.create(null)
  const selected=[]
  let skipped=0
- let model,meta=0
+ let mainEntry,meta=0
  let total=0,bytes=0,found=false
  for(let i=0,q=0;i<count;i++){
  if(dir.getUint32(q,true)!==0x02014b50)invalid()
@@ -66,7 +66,7 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  }
  const main=/(^|\/)model\.dat$/i.test(name)
  if(!main&&!/^(meta\/meta\.dat|materials\/.*\/material\.xml|styles\/.*\/style\.xml)$/i.test(name))continue
- if(main&&found||name in entries||local<start||local>=at||flags&1||![0,8].includes(method))invalid()
+ if(main&&found||name in entries||local<start||local+30>at||flags&1||![0,8].includes(method))invalid()
  if(main){
  found=true
  stage('model.dat · 압축 '+packed+' bytes · 해제 '+size+' bytes')
@@ -77,53 +77,76 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  if(method===0&&size!==packed)invalid()
  total+=size;bytes+=packed
  entries[name]=new Uint8Array()
- selected.push({local,name,main,packed,size,crc,method})
+ const entry={local,name,main,packed,size,crc,method}
+ if(main)mainEntry=entry
+ else selected.push(entry)
  }
  if(!found)invalid()
  stage('경량 판독 · 선택 항목 '+(bytes/MiB).toFixed(2)+' MiB · 압축 해제 '+(total/MiB).toFixed(2)+' MiB')
- // Nearby ZIP entries share one bounded file read. Some Android document
- // providers have a high cost for each independent seek.
- const batchLimit=512*1024,gapLimit=16*1024
- selected.sort((a,b)=>a.local-b.local)
- const prepStart=performance.now()
- let reads=0
- for(let i=0;i<selected.length;){
-  const first=selected[i]
-  let end=first.local+30,stop=i+1
-  if(!first.main&&first.packed<batchLimit/2){
-   end=Math.min(at,first.local+30+131070+first.packed)
-   while(stop<selected.length){
-    const next=selected[stop]
-    const nextEnd=Math.min(at,next.local+30+131070+next.packed)
-    if(next.main||next.local>end+gapLimit||nextEnd-first.local>batchLimit)break
-    end=Math.max(end,nextEnd);stop++
-   }
-  }
-  const batch=await read(first.local,end-first.local)
-  reads++
-  for(;i<stop;i++){
-   const {local,name,main,packed,size,crc,method}=selected[i]
-   const index=local-first.local
-   if(batch.getUint32(index,true)!==0x04034b50||batch.getUint16(index+8,true)!==method)invalid()
-   const off=local+30+batch.getUint16(index+26,true)+batch.getUint16(index+28,true)
-   if(off+packed>at)invalid()
-   const input=off+packed<=end&&!main
-    ?new Blob([new Uint8Array(batch.buffer,off-first.local,packed)])
-    :file.slice(off,off+packed)
-   if(main&&size>threshold){
-    model={size,open:()=>({size,chunks:inflate(input,{main,packed,size,crc,method})})}
-    continue
-   }
-   const buf=new Uint8Array(size)
-   let pos=0
-   for await(const chunk of inflate(input,{main,packed,size,crc,method})){
-    buf.set(chunk,pos);pos+=chunk.length
-   }
-   entries[name]=buf
-  }
+ const headerAt=(entry,header,index=0)=>{
+  const {local,method,packed}=entry
+  if(header.getUint32(index,true)!==0x04034b50||header.getUint16(index+8,true)!==method)invalid()
+  const offset=local+30+header.getUint16(index+26,true)+header.getUint16(index+28,true)
+  if(offset+packed>at)invalid()
+  return offset
  }
- stage('재질·메타데이터 준비 '+Math.round(performance.now()-prepStart)+' ms · '+selected.length+'개 항목 · 헤더 읽기 '+reads+'회')
- return {head:head.buffer,entries,model,skipped}
+ async function fill(entry,input){
+  const buf=new Uint8Array(entry.size)
+  let pos=0
+  for await(const chunk of inflate(input,entry)){
+   buf.set(chunk,pos);pos+=chunk.length
+  }
+  entries[entry.name]=buf
+ }
+ const mainOffset=headerAt(mainEntry,await read(mainEntry.local,30))
+ const mainInput=file.slice(mainOffset,mainOffset+mainEntry.packed)
+ const model=mainEntry.size>threshold
+  ?{size:mainEntry.size,open:()=>({size:mainEntry.size,chunks:inflate(mainInput,mainEntry)})}
+  :null
+ // Start reading material entries without blocking the model stream. Keep
+ // decompression batches bounded and reuse the directory's physical order.
+ async function prepare(){
+  async function fillFromBatch(entry,batch,begin,end){
+   const off=headerAt(entry,batch,entry.local-begin)
+   const input=off+entry.packed<=end
+    ?new Blob([new Uint8Array(batch.buffer,off-begin,entry.packed)])
+    :file.slice(off,off+entry.packed)
+   await fill(entry,input)
+  }
+  const start=performance.now()
+  const batchLimit=512*1024,gapLimit=16*1024
+  selected.sort((a,b)=>a.local-b.local)
+  let reads=0
+  for(let i=0;i<selected.length;){
+   const first=selected[i]
+   let end=first.local+30,stop=i+1
+   if(first.packed<batchLimit/2){
+    end=Math.min(at,first.local+30+131070+first.packed)
+    while(stop<selected.length){
+     const next=selected[stop]
+     const nextEnd=Math.min(at,next.local+30+131070+next.packed)
+     if(next.local>end+gapLimit||nextEnd-first.local>batchLimit)break
+     end=Math.max(end,nextEnd);stop++
+    }
+   }
+   const batch=await read(first.local,end-first.local)
+   reads++
+   while(i<stop){
+    const tasks=[]
+    for(let n=0;n<4&&i<stop;n++,i++)tasks.push(fillFromBatch(selected[i],batch,first.local,end))
+    await Promise.all(tasks)
+   }
+  }
+  stage('재질·메타데이터 준비 '+Math.round(performance.now()-start)+' ms · '+selected.length+'개 항목 · 헤더 읽기 '+reads+'회')
+ }
+ if(!model)await fill(mainEntry,mainInput)
+ const pending=prepare().then(()=>null,error=>error)
+ async function ready(){
+  const error=await pending
+  if(error)throw error
+ }
+ if(!model||!parallel)await ready()
+ return {head:head.buffer,entries,model,skipped,ready}
 
  async function* inflate(blob,{main,packed,size,crc,method}){
  // Highly compressed entries can inflate hundreds of MiB in one browser
@@ -223,7 +246,9 @@ export async function readImage(file,ref,limit,maxPixels,active,store,hit){
 }
 async function decodeImage(bytes,limit,maxPixels,active){
  const [w,hgt,type]=dimensions(bytes)
- if(!w||!hgt||w>16384||hgt>16384||w*hgt>maxPixels||!active())throw Error('image')
+ if(!w||!hgt)throw Error('image')
+ if(w>16384||hgt>16384||w*hgt>maxPixels)throw Error('pixels')
+ if(!active())throw Error('closed')
  const scale=Math.min(1,limit/Math.max(w,hgt))
  const opts={imageOrientation:'none',premultiplyAlpha:'none',colorSpaceConversion:'none'}
  if(scale<1)Object.assign(opts,{resizeQuality:'high',resizeWidth:Math.max(1,Math.round(w*scale)),resizeHeight:Math.max(1,Math.round(hgt*scale))})

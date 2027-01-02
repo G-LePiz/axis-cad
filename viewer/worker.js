@@ -24,7 +24,7 @@ self.onmessage=async({data:{file,textures,available,recovery,fine}})=>{
  try{
  const skp=/\.skp$/i.test(file.name)
  const defer=skp&&textures&&(file.size>24*MiB||available!=null&&available<1024)
- const part=skp&&(!textures||defer)?await compact(file,axisStage,32*MiB,defer):null
+ const part=skp&&(!textures||defer)?await compact(file,axisStage,32*MiB,defer,true):null
  const axisBudget=available==null?3000000:Math.max(750000,Math.min(6000000,available*1500))
  const model=part?.model
  let axisOmit
@@ -40,7 +40,7 @@ self.onmessage=async({data:{file,textures,available,recovery,fine}})=>{
  let hidden=[],pages=[]
  let result=data,missing=0
  if(skp){
- const options={includeHidden:false,includeCurveSets:false,axisEntries:part?.entries,axisStage,axisBudget}
+ const options={includeHidden:false,includeCurveSets:false,axisEntries:part?.entries,axisReady:part?.ready,axisStage,axisBudget}
  async function readScene(){
   const start=performance.now()
   axisStage('SketchUp 모델 해석 중')

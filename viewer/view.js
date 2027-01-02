@@ -36,7 +36,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.99.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 1.5.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -126,7 +126,9 @@ function open(file,textures=true,bypass=false){
   // A sparse archive can be much cheaper to parse selectively than to
   // validate in full. Its materials still use the independent image store.
   if(large&&size*32<file.size&&performance.now()-started<6000){diag.push('희소 모델 · 원본 선택 판독');return}
+  const verifyStart=performance.now()
   const hash=await verify()
+  if(live)diag.push('캐시 저장용 원본 검증 '+Math.round(performance.now()-verifyStart)+' ms')
   if(!hash||!active())return
   const ok=await cache.put(cacheID,{hash,data},token,{hash,size})
   if(live)diag.push(ok?'기기 캐시 저장 완료':'기기 캐시 저장 생략')
@@ -181,8 +183,8 @@ function open(file,textures=true,bypass=false){
  host.append(canvas)
  controls=new OrbitControls(camera,canvas)
  controls.minZoom=.08;controls.maxZoom=500;controls.screenSpacePanning=true
- const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){style.render(camera,tools);if(firstPaint){firstPaint=false;diag.push(elapsed()+' · 첫 GPU 프레임 제출 · '+renderer.info.render.calls+'회')}}})}
- style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine})
+ const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){const calls=style.render(camera,tools);if(firstPaint){firstPaint=false;diag.push(elapsed()+' · 첫 GPU 프레임 제출 · '+calls+'회')}}})}
+ style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine,available})
  const ortho=camera
  const perspective=new T.PerspectiveCamera(60,1,Math.min(.025,radius/1000),radius*40+10)
  const switchTo=cam=>{
@@ -324,9 +326,21 @@ function open(file,textures=true,bypass=false){
     const info=await cache.get(cacheID,true)
     if(info?.hash&&info.size<=maxBytes&&active()){
      stage('SKP 원본 확인 중')
+     const cacheStart=performance.now()
+     let entry
+     const read=async()=>{
+      const start=performance.now()
+      const data=await cache.get(cacheID)
+      if(live)diag.push('3D 캐시 읽기 '+Math.round(performance.now()-start)+' ms · '+(info.size/1048576).toFixed(1)+' MiB')
+      return data
+     }
+     // Overlap a small cache read with full original verification. Keep large
+     // cached buffers out of memory until the original has been verified.
+     const early=info.size<=48*1048576&&available>=1024?read():null
      const verified=await verify()
+     if(live)diag.push('캐시 복원용 원본 검증 '+Math.round(performance.now()-cacheStart)+' ms')
      if(verified&&verified===info.hash&&active()){
-      const entry=await cache.get(cacheID)
+      entry=await (early??read())
       const saved=entry?.hash===verified?entry.data:null
       if(active()&&saved&&(saved.direct?.resources||saved.result instanceof ArrayBuffer)){
        fromDisk=true;stage('3D 기기 캐시 복원')

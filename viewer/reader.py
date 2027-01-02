@@ -23,6 +23,15 @@ def prepare():
       return i;
     }
     let mimeType = sniffImageMime(data);""")
+    replace('function resolveTextureBytes(materialFiles, xmlName, filename, imagePath, pbrPaths = []) {\n  const names = Object.keys(materialFiles);\n  const namesSet = new Set(names);','''const axisMaterialNames = new WeakMap();
+function resolveTextureBytes(materialFiles, xmlName, filename, imagePath, pbrPaths = []) {
+  let index = axisMaterialNames.get(materialFiles);
+  if (!index) {
+    const names = Object.keys(materialFiles);
+    index = {names, namesSet: new Set(names)};
+    axisMaterialNames.set(materialFiles, index);
+  }
+  const {names,namesSet} = index;''')
     # The small-file path stays synchronous. Share its material/layer handling
     # with a streamed VFF path, excluding annotation scans needing random access.
     replace('const builder = new GeometryBuilder();','const builder = el.axisBuilder ?? new GeometryBuilder();')
@@ -33,6 +42,23 @@ def prepare():
     body=body.replace('assignVffAnnotations(modelData, vertexPositions, rootBuilder, defsDict, vffDimensions);','')
     body=body.replace('const modelData = contents.modelData;', 'let modelData = contents.modelData;')
     body=body.replace('if (el.tag === "FA01") {','if (el.tag === "FB01") modelData=el.axisStyle; if (el.tag === "FA01") {')
+    # The geometry loop uses material IDs and layer tables from model.dat.
+    # Wait for archive XML only when resolving those IDs after the loop.
+    metadata_start=body.index('  const units =')
+    metadata_end=body.index('  const layerIdToName =',metadata_start)
+    metadata=body[metadata_start:metadata_end]
+    metadata=metadata.replace('readMetaUnits(contents.metaData)', 'readMetaUnits(metaData)')
+    metadata=metadata.replace('contents.metaData ?', 'metaData ?')
+    body=body[:metadata_start]+'''  const layerHidden = new Map();
+  const layerColors = new Map();
+'''+body[metadata_end:]
+    metadata=metadata.replace('  const layerHidden = /* @__PURE__ */ new Map();\n','').replace('  const layerColors = /* @__PURE__ */ new Map();\n','')
+    body=body.replace('  const materialFiles = contents.materialFiles;','')
+    body=body.replace('  emitLog(options, "debug", `Parsed ${materialsMap.size} materials, ${styles.length} styles`);','')
+    render_start=body.index('  for (const s of styles)')
+    body=body[:render_start]+'''  await options.axisReady?.();
+  const {materialFiles, metaData} = extractSkpContents(data, options);
+'''+metadata+body[render_start:]
     assert 'axisRecords(' in body and 'assignVffAnnotations(' not in body
     src+='\n'+Path('viewer/stream.js').read_text()+'\n'+body+'''
 export function axisPalette(scene){return resolveGltfTextures([],scene.gltfMaterials,false).materials}
