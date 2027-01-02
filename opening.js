@@ -38,7 +38,7 @@ const openCache=(()=>{
   return run(true,(entries,dates)=>{
    if(token!==epoch||!enabled)return
    const id=schema+key
-   const group=key.split('/')[0],limit=group==='image'?24:2
+   const group=key.split('/')[0],limit=group==='image'?24:group==='skp'?3:2
    entries.put(value,id)
    dates.put({...details,time:Date.now()},id)
    const all=dates.openCursor(),list=[]
@@ -46,10 +46,15 @@ const openCache=(()=>{
     const cursor=all.result
     if(cursor){
      if(!cursor.key.startsWith(schema)){entries.delete(cursor.key);cursor.delete()}
-     else if(cursor.key!==id&&cursor.key.startsWith(schema+group+'/'))list.push([cursor.key,cursor.value.time])
+     else if(cursor.key!==id&&cursor.key.startsWith(schema+group+'/'))list.push([cursor.key,cursor.value])
      cursor.continue()
-    }else for(const [k] of list.sort((a,b)=>b[1]-a[1]).slice(limit-1)){
-     entries.delete(k);dates.delete(k)
+    }else{
+     let kept=1,bytes=details.size||0
+     for(const [k,entry] of list.sort((a,b)=>b[1].time-a[1].time)){
+      const next=bytes+(entry.size||0)
+      if(kept<limit&&(group!=='skp'||next<=256*MiB)){kept++;bytes=next}
+      else{entries.delete(k);dates.delete(k)}
+     }
     }
    }
   })
@@ -68,7 +73,7 @@ const openCache=(()=>{
     if(enabled)return say('열기 캐시를 켰습니다')
    }
    say(await clear()?'캐시 삭제 완료 · 원본과 기록 유지':'캐시 저장소를 확인할 수 없습니다')
-  },'이 기기에 DWG와 SKP 변환 결과를 각 2개, 재질 이미지를 최대 24개 보관합니다. 원본이 달라지면 다시 해석합니다.')
+  },'이 기기에 DWG 변환 결과를 최대 2개, SKP 변환 결과를 최대 3개(합계 256 MiB), 재질 이미지를 최대 24개 보관합니다. 원본이 달라지면 다시 해석합니다.')
  }
  // A sample hash can locate a candidate, never validate it. Read every
  // byte in bounded chunks before trusting a matched SKP record.
