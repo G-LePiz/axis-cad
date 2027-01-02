@@ -516,6 +516,7 @@ function menuIcon(path){
  return svg
 }
 const appIcons={
+ 'SKP 열기 모드':'M12 2 2 7v10l10 5 10-5V7zM2 7l10 5 10-5M12 12v10',
  '보안 센터':'M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6',
  '기기 파일':'M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8z',
  '3D 모델 열기':'M12 2 2.8 7.2v9.6L12 22l9.2-5.2V7.2ZM3 7.2l9 5.1 9-5.1M12 12.3V22',
@@ -551,7 +552,7 @@ function securityCenter(){
   }
   if(t==='업데이트 알림')return updateNoticeSettings()
   if(t==='개인정보 처리방침')return securityText(t,[
-   'AXIS CAD 0.85.0 · 개인용 오프라인 도면 도구',
+   'AXIS CAD 0.95.0 · 개인용 오프라인 도면 도구',
    '도면과 3D 모델은 기기에서 처리합니다. 앱은 도면이나 측정 기록을 개발자 서버에 전송하지 않습니다.',
    '전체 검색을 허용하면 공유 저장소에서 DWG·SKP 이름, 경로, 크기, 수정일과 미리보기를 읽습니다. 직접 선택 모드는 자동 검색을 중단합니다. Android 권한은 파일 권한 관리에서 별도로 해제하세요.',
    '최근 파일 정보와 읽기 권한은 최대 12개까지 유지하며 보안 센터에서 지울 수 있습니다. 열기 캐시와 복구본은 설정에서 따로 삭제합니다. 측정 기록과 설정 등은 앱 데이터 삭제 시 지워집니다. 삭제 전 작업을 저장하세요.',
@@ -589,6 +590,14 @@ function licenseMenu(){
 }
 async function settingAction(t){
  if(t==='보안 센터')return securityCenter()
+ if(t==='SKP 열기 모드'){
+  const names=['빠른 보기','균형 보기','고화질 보기']
+  const current=names.indexOf(localStorage.getItem('axis.skpMode'))
+  return menu(t,names.map((n,i)=>n+(i===(current<0?1:current)?' ✓':'')),choice=>{
+   const name=choice.replace(' ✓','')
+   localStorage.setItem('axis.skpMode',name);say('다음 SKP부터 '+name)
+  },'빠른 보기 · 재질 이미지 생략\n균형 보기 · 기본값, 보이는 재질 우선\n고화질 보기 · 재질 해상도와 표시 품질 우선, 메모리 상황에 따라 제한됩니다.')
+ }
  if(t==='앱 업데이트')return checkAppUpdate()
  if(t==='업데이트 알림')return updateNoticeSettings()
  if(t==='열기 캐시')return openCache.settings()
@@ -604,7 +613,7 @@ async function settingAction(t){
 }
 settingsBtn.onclick=()=>{
  const updates=updateActions()
- menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제',...updates,'보안 센터'],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
+ menu('설정',['자동 저장 복구','열기 캐시','복구본 삭제','SKP 열기 모드',...updates,'보안 센터'],settingAction,'AXIS CAD '+installedSummary.split(' ')[0])
  panel.classList.add('settingsMenu')
  for(const btn of [...items.children]){
   const name=btn.textContent

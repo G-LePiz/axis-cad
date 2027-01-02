@@ -72,14 +72,19 @@ const openCache=(()=>{
  }
  // A sample hash can locate a candidate, never validate it. Read every
  // byte in bounded chunks before trusting a matched SKP record.
- async function digest(file,active){
+ async function digest(file,active,progress=()=>{}){
   try{
    const hashes=[]
-   for(let i=0;i<file.size;i+=8*MiB){
+   const chunk=8*MiB,lanes=(navigator.hardwareConcurrency||1)>=4&&(memoryHint??2048)>=1024?2:1
+   for(let i=0;i<file.size;i+=chunk*lanes){
     if(!active())return ''
-    const hash=await fileKey(await file.slice(i,i+8*MiB).arrayBuffer())
-    if(!hash)return ''
-    hashes.push(hash)
+    const tasks=[]
+    for(let at=i;at<Math.min(file.size,i+chunk*lanes);at+=chunk)
+     tasks.push(file.slice(at,at+chunk).arrayBuffer().then(fileKey))
+    const group=await Promise.all(tasks)
+    if(!group.every(Boolean)||!active())return ''
+    hashes.push(...group)
+    progress(Math.min(100,Math.floor(hashes.length*chunk*100/file.size)))
    }
    return await fileKey(new TextEncoder().encode(file.size+'/'+hashes.join('/')))
   }catch{return ''}
