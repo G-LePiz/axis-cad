@@ -344,16 +344,16 @@ body.quietPan :is(header,nav,#strip,#actions,#measureSteps,footer){opacity:0;poi
  body:not(.still) .hasThumb img{animation:axisEnter 165ms var(--ease)}
 }
 body:not(.day) #stage.dwgModel,.layoutPreview{background:#212830}
-#spaceTabs:not([hidden]){display:flex;gap:4px;min-width:0;max-width:42%;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+#spaceTabs:not([hidden]):not(.solo){display:flex;gap:4px;min-width:0;max-width:42%;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
 #strip #spaceTabs button{flex:none;padding-inline:12px;border-radius:9px}
 #strip #spaceTabs [aria-pressed=true]{color:#6bf7e3;background:#133e45;border-color:#268b88}
-#strip:has(#spaceTabs:not([hidden])) #spaceBtn{font-size:0;width:42px;flex:none}
-#strip:has(#spaceTabs:not([hidden])) #spaceBtn:after{content:'•••';font-size:14px}
+#strip:has(#spaceTabs:not([hidden]):not(.solo)) #spaceBtn{font-size:0;width:42px;flex:none}
+#strip:has(#spaceTabs:not([hidden]):not(.solo)) #spaceBtn:after{content:'•••';font-size:14px}
 #strip #info{min-width:0}
 #items .layoutPreview{grid-column:1/-1;width:100%;height:auto;max-height:44dvh;object-fit:contain;border-radius:12px}
 @media(max-width:650px){
- #strip:has(#spaceTabs:not([hidden])){flex-wrap:wrap;padding-bottom:4px}
- #spaceTabs:not([hidden]){order:5;max-width:100%;width:100%;padding-left:6px}
+ #strip:has(#spaceTabs:not([hidden]):not(.solo)){flex-wrap:wrap;padding-bottom:4px}
+ #spaceTabs:not([hidden]):not(.solo){order:5;max-width:100%;width:100%;padding-left:6px}
  #strip #spaceTabs button{height:34px}
 }
 #strip #spaceTabs{position:relative}
@@ -657,3 +657,134 @@ body:not(.still) #askDialog[open]{animation:axisPop 200ms var(--ease)}
  #panel #closeBtn{grid-area:2/2}
 }
 
+/* Pieces of the large and folded-phone layouts that stay hidden elsewhere. */
+#fileChip,#headRedo,#navSite,#zoomStack,#drawBar,#sideCsv,#drawBar[hidden]{display:none}
+#fileChip b{display:block;font-size:14px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#edf4ff}
+#fileChip small{display:block;font-size:11px;color:#a7b6c9;white-space:nowrap}
+@media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body:not(.paired):not(.focusMode) header strong{display:none}
+ body:not(.paired):not(.focusMode) #fileChip{display:block;margin-right:auto;min-width:0;background:#151d28f2;border:1px solid #2b384a;border-radius:18px;padding:8px 14px}
+ body:not(.paired):not(.focusMode) #headRedo{display:grid;place-items:center}
+ body:not(.paired):not(.focusMode) #headRedo span{display:none}
+ body:not(.paired):not(.focusMode) #headRedo svg{width:20px;height:20px}
+ body:not(.paired):not(.focusMode) nav button:nth-child(6){display:none}
+ body:not(.paired):not(.focusMode) nav button:nth-child(5){order:2}
+ body:not(.paired):not(.focusMode) nav #navSite{display:flex;order:1}
+ body:not(.paired):not(.focusMode) nav button:last-child{order:3;font-size:0}
+ body:not(.paired):not(.focusMode) nav button:last-child::after{content:"더보기";font-size:11px}
+ body:not(.paired):not(.focusMode) #strip #siteBtn{display:none}
+ body:not(.paired):not(.focusMode) #zoomStack{display:flex;flex-direction:column;gap:2px;position:absolute;right:12px;bottom:68px;z-index:2;padding:4px;background:#151d28f2;border:1px solid #2b384a;border-radius:18px}
+ #zoomStack button{width:44px;height:44px;border:0;background:transparent;display:grid;place-items:center;color:#edf4ff}
+ body:not(.paired):not(.focusMode) #drawBar:not([hidden]){display:flex;gap:4px;position:absolute;left:100px;bottom:68px;z-index:2;padding:5px;background:#151d28f2;border:1px solid #2b384a;border-radius:20px;max-width:calc(100% - 172px);overflow:auto}
+ #drawBar button{flex:none;min-width:48px;height:42px;padding:0 12px;border:0;border-radius:14px;background:transparent;color:#edf4ff;font-size:13px}
+ #drawBar button[aria-pressed=true]{background:#123f3b;color:#4be3c2}
+ #drawBar #drawDone{background:#4be3c2;color:#06241f;font-weight:700}
+ body.reverse:not(.paired):not(.focusMode) #drawBar{left:12px}
+ body:not(.paired):not(.focusMode) #sideCsv{display:block;order:8;min-height:48px;border:0;border-radius:16px;background:#1e2836}
+}
+@media(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body:not(.paired):not(.focusMode) #drawBar:not([hidden]){left:12px;max-width:calc(100% - 88px)}
+ body:not(.paired):not(.focusMode):not(.paper) #sideMeasure{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);grid-auto-flow:row dense;align-content:start;column-gap:14px}
+ body:not(.paired):not(.focusMode) #sideMeasure>*{grid-column:1}
+ body:not(.paired):not(.focusMode) #sideMeasure :is(.sideResult,p,h3:nth-of-type(2)){grid-column:2}
+ body:not(.paired):not(.focusMode) #sideMeasure h3:nth-of-type(2){grid-row:1}
+}
+@media(min-width:1000px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) #strip #spaceTabs:not([hidden]){display:flex;position:fixed;top:12px;left:calc((100vw - var(--panel))/2);transform:translateX(-50%);max-width:calc(100vw - var(--panel) - 460px);overflow:auto;gap:2px;padding:4px;z-index:4;background:#151d28f2;border:1px solid #2b384a;border-radius:18px}
+}
+.sideResult{position:relative}
+#sideMeasure .sideResult{padding-left:30px}
+.sideResult::before{content:"";position:absolute;left:13px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:4px;background:#4be3c2}
+.sideResult[data-tone=area]::before{background:#6ea0ff}
+.sideResult[data-tone=angle]::before{background:#ffc65c}
+
+/* Folded phone: name chip, three actions and five tools. */
+@media(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) header{background:transparent;border:0;padding:8px 10px;gap:6px}
+ body:not(.paired):not(.focusMode) header strong{display:none}
+ body:not(.paired):not(.focusMode) #fileChip{display:block;margin-right:auto;min-width:0;background:#151d28;border:1px solid #2b384a;border-radius:18px;padding:6px 14px}
+ body:not(.paired):not(.focusMode) #fileChip b{max-width:40vw}
+ body:not(.paired):not(.focusMode) header button{width:46px;height:46px;min-width:46px;padding:0;display:grid;place-items:center;font-size:0;border-radius:16px}
+ body:not(.paired):not(.focusMode) header button svg{display:block!important;width:21px;height:21px}
+ body:not(.paired):not(.focusMode) header #save.saved::after{content:"✓";font-size:18px}
+ body:not(.paired):not(.focusMode) nav button:nth-child(3),body:not(.paired):not(.focusMode) nav button:nth-child(6){display:none}
+ body:not(.paired):not(.focusMode) nav button:last-child{font-size:0}
+ body:not(.paired):not(.focusMode) nav button:last-child::after{content:"더보기";font-size:11px}
+ body:not(.paired):not(.focusMode) nav button{flex:1}
+}
+@media(max-width:599px){
+ #panel[open]{margin:auto 8px 90px;width:calc(100% - 16px);border-radius:26px;border-width:1px;max-height:calc(100dvh - 150px)}
+}
+
+/* Wide home details. */
+#homeFind:empty{display:none}
+#homeFind #homeSearch{width:100%;flex:none}
+#homeMore svg{width:19px;height:19px;vertical-align:-4px;margin-right:8px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#homeBrand strong span svg path:nth-child(n+5){fill:#4be3c2}
+@media(min-width:840px) and (min-height:600px){
+ #homeFind{grid-area:4/1;margin-top:14px}
+ #homeHint{grid-area:6/1}
+ #fileHome .recentHeading{flex-wrap:wrap;justify-content:flex-start}
+ #fileHome .recentHeading h2{margin-right:auto}
+ #fileHome .recentHeading #homeFilter:not([hidden]){margin:0;flex-wrap:nowrap;gap:2px;padding:3px;background:#151d28;border:1px solid #2b384a;border-radius:16px}
+ #fileHome .recentHeading #homeFilter button{min-width:44px;min-height:38px;border:0;background:transparent}
+ #fileHome .recentHeading #homeFilter button[aria-pressed=true]{background:#123f3b}
+}
+
+/* Opening: the logo draws its three axes while the file is read. */
+#busy strong span{display:none}
+#busy strong{justify-content:center}
+#busy strong>svg,#s3Status>svg{width:68px;height:68px;flex:none}
+:is(#busyName,#s3Name){margin:0;font-size:17px;overflow-wrap:anywhere;color:#edf4ff}
+:is(#busyName,#s3Name)::after{content:attr(data-size);display:block;margin-top:2px;font-size:12px;font-weight:400;color:#a7b6c9}
+body:not(.still) :is(#busy[open] strong,#s3Status)>svg path{stroke-dasharray:1;animation:axisTrace 1.8s ease-in-out infinite}
+body:not(.still) :is(#busy,#s3Status) svg .axis0{animation-delay:.15s}
+body:not(.still) :is(#busy,#s3Status) svg .axis1{animation-delay:.3s}
+body:not(.still) :is(#busy,#s3Status) svg .axis2{animation-delay:.45s}
+@keyframes axisTrace{0%{stroke-dashoffset:1}40%,75%{stroke-dashoffset:0}100%{stroke-dashoffset:-1}}
+#s3Loading{position:absolute;z-index:2;left:12px;top:58px;display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:13px;color:#edf4ff;background:#151d28f2;border:1px solid #2b384a;border-radius:16px;pointer-events:none}
+#s3Loading[hidden]{display:none}
+#s3Loading::before{content:"";width:16px;height:16px;border-radius:50%;border:2px solid #2b384a;border-top-color:#4be3c2}
+body:not(.still) #s3Loading::before{animation:axisSpin .9s linear infinite}
+@keyframes axisSpin{to{transform:rotate(360deg)}}
+.layerRow>i{width:12px;height:12px;border-radius:6px;background:#ffe0a6;flex:none;margin-left:auto}
+.layerRow[data-note]::before{order:0}
+.layerRow::after{margin-left:0!important}
+
+
+/* Unfolded and held upright: the tools stay in a rail on the left, as drawn. */
+@media(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body:not(.paired):not(.focusMode) nav,body.reverse:not(.paired):not(.focusMode) nav{justify-self:start;flex-direction:column;width:72px;max-height:calc(100% - 66px);margin:64px 0 0 10px;padding:4px;gap:0}
+ body:not(.paired):not(.focusMode) nav button{flex:0 0 46px;height:46px;font-size:10px}
+ body:not(.paired):not(.focusMode) nav button svg{width:18px;height:18px}
+ body:not(.paired):not(.focusMode) #stage{--fit-l:84px;--fit-t:60px}
+ body:not(.paired):not(.focusMode) #msg{margin-top:0}
+ body:not(.paired):not(.focusMode) :is(#hud,#measureSteps){top:74px}
+ body:not(.paired):not(.focusMode) #hud{left:92px}
+ body:not(.paired):not(.focusMode) #drawBar:not([hidden]){left:92px;max-width:calc(100% - 160px)}
+ .sideResult{align-self:start}
+}
+@media(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) header button{place-content:center}
+ body:not(.paired):not(.focusMode) header button span{display:none}
+ body:not(.paired):not(.focusMode) #strip :is(#info,#siteBtn){display:none}
+ body:not(.paired):not(.focusMode) #strip:has(#spaceBtn[hidden]){display:none}
+}
+:is(#busyName,#s3Name){line-height:1.4;min-height:0}
+:is(#busyName,#s3Name)::after{line-height:1.4}
+#s3Info:empty{display:none}
+#spaceTabs.solo{display:none}
+@media(max-width:999px){#spaceTabs button[aria-label="3D 모델 열기"]{display:none}}
+@media(min-width:640px) and (max-width:759px) and (min-height:860px){body:not(.paired):not(.focusMode) #msg{margin-top:68px}}
+body:not(.paired):not(.focusMode) nav#bar button:nth-child(n):last-child::after{font-size:11px}
+@media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px),(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) nav#bar button:last-child{font-size:0!important}
+}
+@media(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) #strip:has(#spaceTabs:not([hidden]):not(.solo)){flex-wrap:nowrap;padding-bottom:0}
+ body:not(.paired):not(.focusMode) #strip #spaceTabs:not([hidden]):not(.solo){order:0;width:auto;flex:1;max-width:none}
+}
+@media(min-width:840px) and (min-height:600px){body:not(.paired):not(.focusMode) #strip{max-width:calc(100% - 160px)}}
+@media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px),(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) nav#bar button:last-child svg path{d:path("M5 12h.01M12 12h.01M19 12h.01");stroke-width:3;stroke-linecap:round}
+}

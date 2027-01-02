@@ -340,9 +340,10 @@ function extras(l,d,r,t,object){
 let viewKey='',viewSaveTimer,paperStart=null,paperMarks=[],paperFuture=[]
 function updateTabs(){
  const names=project?.sheetNames||[]
- spaceTabs.hidden=!names.length
+ spaceTabs.hidden=false
+ // A drawing without layouts shows these tabs only where the tablet top bar has room.
+ spaceTabs.classList.toggle('solo',!names.length)
  spaceTabs.replaceChildren()
- if(!names.length)return
  ;['모델',...names].forEach((name,i)=>{
   const b=document.createElement('button')
   b.textContent=name
@@ -350,6 +351,10 @@ function updateTabs(){
   b.onclick=()=>selectSheet(i-1)
   spaceTabs.append(b)
  })
+ const three=document.createElement('button')
+ three.textContent='3D';three.setAttribute('aria-label','3D 모델 열기')
+ three.onclick=()=>openLibrary('skp')
+ spaceTabs.append(three)
  spaceBtn.setAttribute("aria-label","공간 선택 및 배치 미리보기")
  const selected=spaceTabs.querySelector('[aria-pressed=true]')
  if(selected)spaceTabs.scrollLeft=selected.offsetLeft-spaceTabs.offsetLeft-(spaceTabs.clientWidth-selected.offsetWidth)/2

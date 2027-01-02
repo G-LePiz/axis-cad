@@ -147,6 +147,7 @@ html.light #fileHome .homeChoices svg{color:#1f55b0}
 html.light #fileHome #homeSkp svg{color:#0d7a6c}
 html.light #fileHome .homeChoices small{color:#3c5272}
 html.light #askDialog #askYes.danger{background:#c62f22;color:#fff}
+html.light #homeBrand strong span svg path:nth-child(n+5){fill:#0d7a6c}
 '''
 
 

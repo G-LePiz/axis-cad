@@ -37,7 +37,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 1.9.2 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 1.9.3 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -106,6 +106,8 @@ function open(file,textures=true,bypass=false){
  bar.hidden=true;status.hidden=false;retry.hidden=true
  status.querySelector('progress').hidden=false
  el('s3Cancel').textContent='열기 취소'
+ el('s3Name').textContent=file.name;el('s3Name').dataset.size=(file.size/1e6).toFixed(1)+' MB'
+ el('s3Loading').hidden=true
  stage('기기에서 모델 읽는 중')
  const wire=bar.querySelector('[data-mode=wire]')
  wire.setAttribute('aria-pressed','false')

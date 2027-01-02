@@ -37,6 +37,9 @@ export function surfaceCache({file,materialStore,preparation,fine,available,mesh
    +(enabled()&&outside?' · 화면 밖 '+outside+'개':'')
    +(enabled()&&visible.size&&(limited||!budget)?' · 메모리 제한':'')
   if(info.textContent!==text)info.textContent=text
+  const chip=document.getElementById('s3Loading')
+  chip.hidden=!(enabled()&&budget&&pending>0&&!closed)
+  if(!chip.hidden)chip.textContent='재질 불러오는 중 '+shown+' / '+visible.size
  }
  function attach(m,tex){
   const ref=m.userData.axisImage
@@ -150,6 +153,6 @@ export function surfaceCache({file,materialStore,preparation,fine,available,mesh
   begin(move){moving=move;if(move)lastMotion=performance.now();visible.clear()},
   finish:schedule,
   report:()=>info.textContent+' · 적용 합계 '+cache.size+'/'+refs.size+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개'+(failed.size?' ('+[...new Set(failed.values())].join(', ')+')':'')+' · 재질 캐시 '+hits+'개 · Android 준비 '+nativeHits+'개 · 픽셀 한도 축소 '+scaled+'개 · 디코딩 누계 '+Math.round(totalDecode)+' ms',
-  dispose(){closed=true;clearTimeout(timer);for(const group of targets.values())for(const {o} of group)o.onBeforeRender=()=>{}}
+  dispose(){closed=true;document.getElementById('s3Loading').hidden=true;clearTimeout(timer);for(const group of targets.values())for(const {o} of group)o.onBeforeRender=()=>{}}
  }
 }
