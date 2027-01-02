@@ -1,4 +1,5 @@
 import {presentation} from './style.js'
+import {prepareSkp} from './preparation.js'
 import {stagedScene} from './direct.js'
 import {modelTools} from './tools.js'
 import * as T from 'three'
@@ -36,7 +37,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 1.5.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 1.8.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -48,9 +49,23 @@ function open(file,textures=true,bypass=false){
  let tools,style,live=true,worker,model,renderer,controls,resize,url,frame=0,timer
  const cache=window.axisOpenCache,token=cache.epoch
  let endPreview=()=>{},fromDisk=false,cacheID='',materialStore=null
+ let preparation,unpause,jobPoll,redraw,reportedAt=0,parsing=true
+ const foreground=()=>!document.hidden&&(window.Device?.skpForeground?.()??true)
+ const resume=()=>{
+  if(!live||!foreground())return
+  if(unpause){const resolve=unpause;unpause=null;resolve()}
+  else redraw?.()
+
+ }
+ const notify=el('s3Notify')
  const stopWorker=()=>{clearTimeout(timer);worker?.terminate();worker=null;if(url)URL.revokeObjectURL(url);url=null}
  cleanup=()=>{
- live=false;endPreview();stopWorker();cancelAnimationFrame(frame);resize?.disconnect();style?.dispose();tools?.dispose();controls?.dispose()
+ live=false;clearInterval(jobPoll);preparation?.dispose()
+ if(unpause){unpause();unpause=null}
+ document.removeEventListener('visibilitychange',resume)
+ if(window.axisSkpVisibility===resume)delete window.axisSkpVisibility
+ notify.hidden=true;notify.onclick=null
+ endPreview();stopWorker();cancelAnimationFrame(frame);resize?.disconnect();style?.dispose();tools?.dispose();controls?.dispose()
  release(model)
  if(renderer){renderer.domElement.remove();renderer.dispose();renderer.forceContextLoss()}
  retry.onclick=null;bar.onclick=null;cleanup=()=>{}
@@ -68,6 +83,10 @@ function open(file,textures=true,bypass=false){
    const ms=performance.now()-since
    if(ms>1000&&value>=5&&value<100)label+=' · 이 단계 약 '+Math.ceil(ms*(100-value)/value/1000)+'초 남음'
   }else{phase='';meter.removeAttribute('value')}
+  if(preparation&&performance.now()-reportedAt>500){
+   reportedAt=performance.now()
+   preparation.phase(pct?pct[1]:text,pct?Number(pct[2]):-1,parsing)
+  }
   status.querySelector('span').textContent=label
   if(diag.length<600)diag.push(elapsed()+' · '+text)
  }
@@ -102,6 +121,19 @@ function open(file,textures=true,bypass=false){
  if(skp)endPreview=window.axisPreview(file,true,el('s3Thumbnail'))
  if(skp&&available!==null&&available<192)textures=false
  diag.push(!textures?'재질 이미지 생략':skp&&(large||tight)?'선택 재질 보기':'기본 보기')
+ if(skp){
+  preparation=prepareSkp(file)
+  if(preparation){
+   diag.push('Android 백그라운드 준비 작업 시작')
+   notify.hidden=preparation.notifications()
+   notify.onclick=()=>{preparation.askNotifications();notify.hidden=true}
+   document.addEventListener('visibilitychange',resume)
+   window.axisSkpVisibility=resume
+   jobPoll=setInterval(()=>{
+    if(!preparation.active())fail('백그라운드 준비 작업을 취소했습니다.')
+   },650)
+  }
+ }
  const canCache=skp&&!bypass&&cache.enabled&&(available??2048)>=512
  const maxBytes=(tight?12:Math.min(192,Math.floor((available??2048)/16)))*1048576
  const active=()=>live&&token===cache.epoch&&cache.enabled
@@ -133,7 +165,13 @@ function open(file,textures=true,bypass=false){
   const ok=await cache.put(cacheID,{hash,data},token,{hash,size})
   if(live)diag.push(ok?'기기 캐시 저장 완료':'기기 캐시 저장 생략')
  }
- const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>fail('모델 처리 시간이 초과됐습니다. 더 작은 사본으로 시도하세요.'),large?360000:180000)}
+ const watch=()=>{
+  clearTimeout(timer)
+  timer=setTimeout(()=>{
+   if(preparation?.active()&&!foreground())watch()
+   else fail('모델 처리 시간이 초과됐습니다. 더 작은 사본으로 시도하세요.')
+  },large?360000:180000)
+ }
  const receive=async({data})=>{
  if(!live)return
  if(data.stage){watch();stage(data.stage);return}
@@ -146,6 +184,25 @@ function open(file,textures=true,bypass=false){
    return
   }
   fail(data.error);return
+ }
+ parsing=false
+ let savingInBackground=false
+ if(preparation&&!foreground()){
+  stage('형상 준비 완료 · 앱으로 돌아오면 표시')
+  if(textures&&data.direct){
+   const unique=new Map()
+   for(const mat of data.direct.materials){
+    const ref=mat.axisImage
+    if(ref)unique.set(ref.local,ref)
+    if(unique.size>=4)break
+   }
+   preparation.prefetch(unique.values())
+  }
+  if(!fromDisk&&cacheID){savingInBackground=true;saveModel(data).catch(()=>{})}
+  preparation.phase('형상 준비 완료',100,false)
+  await new Promise(resolve=>{unpause=resolve;resume()})
+  if(!live)return
+  diag.push(elapsed()+' · 앱 복귀 후 준비된 형상 표시')
  }
  stage('3D 화면 구성 중')
  try{
@@ -183,7 +240,8 @@ function open(file,textures=true,bypass=false){
  host.append(canvas)
  controls=new OrbitControls(camera,canvas)
  controls.minZoom=.08;controls.maxZoom=500;controls.screenSpacePanning=true
- const draw=()=>{if(live&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(live){const calls=style.render(camera,tools);if(firstPaint){firstPaint=false;diag.push(elapsed()+' · 첫 GPU 프레임 제출 · '+calls+'회')}}})}
+ const draw=()=>{if(live&&!frame&&foreground())frame=requestAnimationFrame(()=>{frame=0;if(live&&foreground()){const calls=style.render(camera,tools);if(firstPaint){firstPaint=false;diag.push(elapsed()+' · 첫 GPU 프레임 제출 · '+calls+'회')}}})}
+ redraw=draw
  style=presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine,available})
  const ortho=camera
  const perspective=new T.PerspectiveCamera(60,1,Math.min(.025,radius/1000),radius*40+10)
@@ -305,11 +363,12 @@ function open(file,textures=true,bypass=false){
  outcome=elapsed()+' · 모델 구성 완료 · '+el('s3Info').textContent
  const info=document.createElement('span')
  info.id='s3Quality';el('s3Info').append(info)
- tools=modelTools({file,materialStore,info,fine,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
+ tools=modelTools({file,materialStore,preparation,info,fine,available,skipped:data.direct?.skipped||0,dropped:data.direct?.dropped||0,model,scene,center,storage,pages:data.pages||[],getCamera:()=>camera,navigate,renderer,canvas,size,draw,hidden:data.hidden,diag})
  endPreview();status.hidden=true;bar.hidden=false;layout()
  window.rememberOpened?.(file)
+ preparation?.phase('재질 준비 중',-1,false)
  diag.push(elapsed()+' · 조작 준비 · '+(fromDisk?'기기 캐시':'원본'))
- if(!fromDisk&&cacheID)requestAnimationFrame(()=>setTimeout(()=>saveModel(data).catch(()=>{}),0))
+ if(!savingInBackground&&!fromDisk&&cacheID)setTimeout(()=>saveModel(data).catch(()=>{}),0)
  }catch(e){
   if(fromDisk&&live){open(file,textures,true);return}
   console.error(e);fail('3D 화면을 만들지 못했습니다. 모델 형식 또는 메모리를 확인하세요.')

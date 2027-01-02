@@ -3,14 +3,14 @@ import {readImage} from './compact.js'
 
 // Track materials actually submitted to WebGL. Off-screen textures can be
 // dropped without changing the model or indexing every triangle again.
-export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
+export function surfaceCache({file,materialStore,preparation,fine,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped}){
  const MiB=1048576,free=available??2048
  const budget=(free<192?0:free<512?8:free<1024?16:free<2048?36:fine?108:72)*MiB
  const maxPixels=(free<1024?8:24)*MiB
  const refs=new Map(),targets=new Map(),failed=new Map(),cache=new Map()
  let hits=0,visible=new Set(),used=0,timer,busy=false,closed=false,moving=false,limited=false
- let firstTexture=0,totalDecode=0,lastMotion=performance.now()
- const previewFirst=fine&&free>=2048&&file.size>128*MiB
+ let firstTexture=0,totalDecode=0,lastMotion=performance.now(),nativeHits=0,scaled=0
+ const previewFirst=(fine&&free>=2048&&file.size>128*MiB)||!!preparation
  const enabled=()=>maps.getAttribute('aria-pressed')==='true'
  function seen(r,s,c,g,m){
   const ref=m.userData.axisImage
@@ -27,7 +27,16 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
  if(!refs.size)return null
  maps.hidden=false
  function update(){
-  info.textContent='재질 '+cache.size+'/'+refs.size+(limited||!budget?' · 메모리 제한':'')+(skipped||dropped||failed.size?' · 일부 기본색':'')
+  let shown=0,errors=0
+  for(const key of visible){if(cache.has(key))shown++;else if(failed.has(key))errors++}
+  const pending=visible.size-shown-errors
+  const detail=pending?' · 적용 중 '+pending+'개':''
+  const outside=refs.size-visible.size
+  const text=(!enabled()?'재질 숨김':visible.size?'화면 재질 '+shown+'/'+visible.size+detail:'현재 화면에 재질 없음')
+   +(enabled()&&errors?' · 일부 기본색 '+errors+'개':'')
+   +(enabled()&&outside?' · 화면 밖 '+outside+'개':'')
+   +(enabled()&&visible.size&&(limited||!budget)?' · 메모리 제한':'')
+  if(info.textContent!==text)info.textContent=text
  }
  function attach(m,tex){
   const ref=m.userData.axisImage
@@ -54,11 +63,21 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
   entry.tex.dispose();entry.tex.image.close()
  }
  function schedule(){
-  if(!busy&&!closed&&!moving&&enabled()&&!timer&&budget)timer=setTimeout(pump,free<1024?35:12)
+  update()
+  if(!enabled()||!budget||closed)return
+  if(preparation&&free>=768&&!moving){
+   const next=[]
+   for(const key of visible){
+    if(!cache.has(key)&&!failed.has(key))next.push(refs.get(key))
+    if(next.length===4)break
+   }
+   preparation.prefetch(next)
+  }
+  if(!busy&&!moving&&!timer&&!document.hidden)timer=setTimeout(pump,free<1024?30:8)
  }
  async function pump(){
   timer=0
-  if(closed||moving||!enabled())return
+  if(closed||moving||document.hidden||!enabled())return
   let id
   for(const key of visible)if(!cache.has(key)&&!failed.has(key)){id=key;break}
   const limit=Math.min(free<1024?768:fine?3072:2048,renderer.capabilities.maxTextureSize,
@@ -86,7 +105,20 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
   try{
    const ref=refs.get(id)
    const store=materialStore&&ref.size<=2*MiB&&ref.packed<=2*MiB?materialStore:null
-   bitmap=await readImage(file,ref,allowed,maxPixels,()=>!closed,store,()=>hits++)
+   if(preparation&&!prior&&free>=768){
+    bitmap=await preparation.take(ref,allowed,()=>!closed,600)
+    if(bitmap)nativeHits++
+   }
+   let fallbackScale=false
+   if(!bitmap){
+    try{bitmap=await readImage(file,ref,allowed,maxPixels,()=>!closed,store,()=>hits++)}
+    catch(error){
+     if(error.message!=='pixels')throw error
+     bitmap=await preparation?.take(ref,allowed,()=>!closed,3500)
+     if(!bitmap)throw error
+     nativeHits++;scaled++;fallbackScale=true
+    }
+   }
    const bytes=bitmap.width*bitmap.height*6
    if(closed||used+bytes-(prior?.bytes||0)>budget){bitmap.close();return}
    const tex=new T.Texture(bitmap)
@@ -95,7 +127,7 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
    tex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy())
    tex.needsUpdate=true
    const edge=Math.max(bitmap.width,bitmap.height)
-   cache.set(id,{tex,bytes,edge,preview:previewFirst&&!prior&&target<limit&&edge>=allowed-1})
+   cache.set(id,{tex,bytes,edge,preview:previewFirst&&!prior&&!fallbackScale&&target<limit&&edge>=allowed-1})
    used+=bytes-(prior?.bytes||0)
    apply(id,tex)
    if(prior){prior.tex.dispose();prior.tex.image.close()}
@@ -109,7 +141,7 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
   finally{
    totalDecode+=performance.now()-start
    busy=false
-   if(!closed){update();draw()}
+   if(!closed){update();draw();if(!document.hidden)schedule()}
   }
  }
  diag.push('보이는 재질 우선 · '+refs.size+'개 · 이미지 예산 '+budget/MiB+' MiB · 판독 제한 '+skipped+'개 · UV 생략 '+dropped+'개')
@@ -117,7 +149,7 @@ export function surfaceCache({file,materialStore,fine,available,meshes,savedMaps
  return {
   begin(move){moving=move;if(move)lastMotion=performance.now();visible.clear()},
   finish:schedule,
-  report:()=>info.textContent+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개'+(failed.size?' ('+[...new Set(failed.values())].join(', ')+')':'')+' · 재질 캐시 '+hits+'개 · 디코딩 누계 '+Math.round(totalDecode)+' ms',
+  report:()=>info.textContent+' · 적용 합계 '+cache.size+'/'+refs.size+' · 이미지 '+(used/MiB).toFixed(1)+' MiB · 실패 '+failed.size+'개'+(failed.size?' ('+[...new Set(failed.values())].join(', ')+')':'')+' · 재질 캐시 '+hits+'개 · Android 준비 '+nativeHits+'개 · 픽셀 한도 축소 '+scaled+'개 · 디코딩 누계 '+Math.round(totalDecode)+' ms',
   dispose(){closed=true;clearTimeout(timer);for(const group of targets.values())for(const {o} of group)o.onBeforeRender=()=>{}}
  }
 }

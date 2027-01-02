@@ -6,7 +6,7 @@ import * as T from 'three'
 const el=id=>document.getElementById('s3'+id)
 const mm=n=>(n*1000).toLocaleString('ko-KR',{maximumFractionDigits:1})
 const normalTag=t=>typeof t==='string'&&t!=='Layer0'&&t!=='Untagged'?t:''
-export function modelTools({file,materialStore,info,fine,available,skipped,dropped,model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
+export function modelTools({file,materialStore,preparation,info,fine,available,skipped,dropped,model,scene,center,storage,pages,getCamera,navigate,renderer,canvas,size,draw,hidden,diag}){
  const abort=new AbortController()
  const listen=(node,type,fn)=>node.addEventListener(type,fn,{signal:abort.signal})
  const hint=el('Hint'),defaultHint='한 손가락 회전 · 두 손가락 이동 및 확대'
@@ -341,7 +341,7 @@ export function modelTools({file,materialStore,info,fine,available,skipped,dropp
  const spatial=()=>index??=meshIndex(meshes)
  const maps=el('Maps')
  maps.hidden=!savedMaps.size;maps.setAttribute('aria-pressed','true')
- const surfaces=surfaceCache({file,materialStore,fine,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped})
+ const surfaces=surfaceCache({file,materialStore,preparation,fine,available,meshes,savedMaps,maps,renderer,draw,info,diag,skipped,dropped})
  listen(maps,'click',()=>{
  choose(null)
  const on=maps.getAttribute('aria-pressed')!=='true'
