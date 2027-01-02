@@ -414,6 +414,44 @@ function measureMenu(){
  listResults()
  },(paper?paper.name+' · 같은 뷰에서 측정 · 기록 '+paperMarks.length+'개':(units?'1 도면 단위 = '+fmt(units)+' mm':'단위 미지정 · 축척에서 보정')+'  ·  기록 '+records.length+'개'))
  panel.classList.add('measure');Array.from(items.children).forEach((el,i)=>addGlyph(el,i<4?i:i<12?glyphs.length-12+i:i-8))
+ groupMeasureMenu()
+}
+// Six everyday tools first. Everything else stays one tap away, grouped by job.
+const basicMeasures=['거리','연속 길이','면적','자동 면적','각도','결과 목록']
+function groupMeasureMenu(){
+ const buttons=new Map(Array.from(items.children,b=>[b.textContent,b]))
+ const grid=(names,minor)=>{
+  const box=document.createElement('div');box.className='measureGroup'
+  for(const name of names){
+   const b=buttons.get(name);if(!b)continue
+   if(minor)b.classList.add('minor')
+   box.append(b);buttons.delete(name)
+  }
+  return box
+ }
+ const basic=grid(basicMeasures)
+ basic.firstChild.classList.add('primary')
+ const rest=document.createElement('div');rest.id='measureRest'
+ for(const [title,names] of [
+  ['길이 · 위치',['일괄 선','수평','수직','호 길이','벽체','객체','좌표']],
+  ['면적 · 물량',['직사각형 면적','폐합 면적','치수로 면적',autoAreaLabel(),'공간 관리','물량 산출']],
+  ['수정 · 관리',['거리점 조정','치수선 정렬','치수 표시','벽체 내역','블록 수량','통계']],
+  ['내보내기',['CSV 저장','치수 DXF']],
+  ['설정',['축척','정밀도','스냅','돋보기']]]){
+  const head=document.createElement('h4');head.textContent=title
+  rest.append(head,grid(names,true))
+ }
+ // A tool added later without a group must not disappear from the menu.
+ if(buttons.size)rest.append(grid([...buttons.keys()],true))
+ const more=document.createElement('button');more.id='measureMore'
+ const show=()=>{
+  rest.hidden=!deskState.allTools
+  more.textContent=deskState.allTools?'간단히 보기':'더보기 · 도구 '+rest.querySelectorAll('button').length+'개'
+  more.setAttribute('aria-expanded',!rest.hidden)
+ }
+ more.onclick=()=>{deskState.allTools=!deskState.allTools;applyDesk();show()}
+ show()
+ items.replaceChildren(basic,more,rest)
 }
 function refresh(){draw();if(active)say(active.type+' '+describe(active));else say(units?'1 도면 단위 = '+fmt(units)+' mm':'도면 단위 사용');keep()}
 function scaleMenu(){

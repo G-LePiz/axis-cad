@@ -1,4 +1,4 @@
-const deskState={motion:true,autoHide:false,width:208,grid:false,order:0,right:false,pen:false,light:false,quick:'',recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
+const deskState={motion:true,autoHide:false,width:208,grid:false,order:0,right:false,pen:false,light:false,quick:'',allTools:false,recent:[],favorites:['거리','다중 선택','폴리선'],haptic:true}
 function applyDesk(){
  document.body.classList.toggle('reverse',deskState.right)
  document.body.classList.toggle('day',deskState.light)
@@ -44,6 +44,7 @@ try{
  if([0,1,2].includes(v.order))deskState.order=v.order
  if(Number.isInteger(v.width)&&v.width>=176&&v.width<=320)deskState.width=v.width
  deskState.haptic=v.haptic!==false
+ deskState.allTools=!!v.allTools
  deskState.pen=!!v.pen;deskState.right=!!v.right;deskState.light=!!v.light
  if(['선','원','사각형',...kinds,...siteModes,...Object.keys(editHints)].includes(v.quick))deskState.quick=v.quick
  }

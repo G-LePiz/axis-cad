@@ -90,17 +90,17 @@ aside{border-color:#24354b}aside pre{font:13px/1.95 system-ui;color:#b8cce5}
 dialog.measure{margin:auto auto 0;width:100%;max-width:640px;border-radius:22px 22px 0 0;padding:12px}
 .measure #items{grid-template-columns:repeat(3,minmax(0,1fr))}
 .measure #items button{padding:0 2px;height:45px;font-size:13px;margin:1px}
-.measure #items button:nth-child(n+13){color:#8eeadf;background:#153d49}
-.measure #items button:first-child{background:#60edd5;color:#092438}
+.measure #items button.minor{color:#8eeadf;background:#153d49}
+.measure #items button.primary{background:#60edd5;color:#092438}
 @media(min-width:700px){dialog.measure{width:365px;margin:auto 16px auto auto;border-radius:20px}}
 @media(max-height:460px){.measure #items{grid-template-columns:repeat(4,minmax(0,1fr))}}
 #sideValue{font-size:13px;color:#80edda;line-height:1.7}
 #sideValue:empty{display:none}
 button{-webkit-tap-highlight-color:transparent}
 .measure #items button{display:flex;align-items:center;justify-content:center;gap:6px;flex-direction:column;height:60px;font-size:12px}
-.measure #items button:nth-child(n+13){height:48px;flex-direction:row;gap:4px}
+.measure #items button.minor{height:48px;flex-direction:row;gap:4px}
 .measure #items button svg{width:21px;height:21px}
-.measure #items button:nth-child(n+13) svg{width:16px;height:16px}
+.measure #items button.minor svg{width:16px;height:16px}
 @media(min-width:700px) and (min-height:620px){dialog.measure{max-height:94vh}}
 @media(max-height:650px){.measure #items button{flex-direction:row;height:44px}.measure #items button svg{width:16px}}
 @media(max-width:345px){.measure #items button svg{display:none}}
