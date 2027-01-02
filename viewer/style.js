@@ -122,9 +122,9 @@ export function instanceBatches(scene,model,radius){
 }
 
 const gestures={
- slow:{label:'느리게',zoom:.4,pan:.45,rotate:.45},
- normal:{label:'기본',zoom:.55,pan:.65,rotate:.65},
- fast:{label:'빠르게',zoom:1,pan:1,rotate:1}
+ slow:{zoom:.4,pan:.45,rotate:.45},
+ normal:{zoom:.55,pan:.65,rotate:.65},
+ fast:{zoom:1,pan:1,rotate:1}
 }
 
 export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,large,tight,triangles,diag,model,radius,fine,available}){
@@ -180,27 +180,35 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
  on(el('StyleClose'),()=>menu(false))
  const sensitivity=el('Sensitivity')
  sensitivity.hidden=!skp
- const gestureButtons=Array.from(sensitivity.querySelectorAll('[data-sensitivity]'))
- let selection='normal'
+ const panInput=el('PanSpeed'),zoomInput=el('ZoomSpeed')
  if(skp){
+  let previous=gestures.normal,saved
   try{
-   const saved=localStorage.getItem('axis.skpSensitivity')
-   if(Object.hasOwn(gestures,saved))selection=saved
+   const preset=localStorage.getItem('axis.skpSensitivity')
+   if(Object.hasOwn(gestures,preset))previous=gestures[preset]
+   saved=JSON.parse(localStorage.getItem('axis.skpNavigation'))
   }catch{}
+  controls.rotateSpeed=previous.rotate
+  panInput.value=Number.isFinite(saved?.pan)?saved.pan:Math.round(previous.pan/gestures.normal.pan*100)
+  zoomInput.value=Number.isFinite(saved?.zoom)?saved.zoom:Math.round(previous.zoom/gestures.normal.zoom*100)
   const applySensitivity=()=>{
-   const {zoom,pan,rotate}=gestures[selection]
-   controls.zoomSpeed=zoom
-   controls.panSpeed=pan
-   controls.rotateSpeed=rotate
-   for(const button of gestureButtons){
-    button.setAttribute('aria-pressed',String(button.dataset.sensitivity===selection))
-   }
+   const pan=panInput.valueAsNumber,zoom=zoomInput.valueAsNumber
+   controls.panSpeed=gestures.normal.pan*pan/100
+   controls.zoomSpeed=gestures.normal.zoom*zoom/100
+   el('PanValue').value=pan+'%'
+   el('ZoomValue').value=zoom+'%'
+   panInput.setAttribute('aria-valuetext',pan+'%')
+   zoomInput.setAttribute('aria-valuetext',zoom+'%')
+  }
+  const saveSensitivity=()=>{
+   applySensitivity()
+   try{localStorage.setItem('axis.skpNavigation',JSON.stringify({pan:panInput.valueAsNumber,zoom:zoomInput.valueAsNumber}))}catch{}
   }
   applySensitivity()
-  for(const button of gestureButtons)on(button,()=>{
-   selection=button.dataset.sensitivity
-   applySensitivity()
-   try{localStorage.setItem('axis.skpSensitivity',selection)}catch{}
+  for(const input of [panInput,zoomInput])input.addEventListener('input',saveSensitivity,{signal:stop.signal})
+  on(el('SensitivityReset'),()=>{
+   panInput.value=zoomInput.value='100'
+   saveSensitivity()
   })
  }
  function apply(){
@@ -270,7 +278,7 @@ export function presentation({renderer,scene,controls,host,sun,sky,draw,skp,larg
    tools?.update()
    return calls
   },
-  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2),'이동 배율 '+motionScale.toFixed(2),'GPU 호출 최대 절감 '+(batching?.report()||0)+'회',...(skp?['SKP 조작 감도 '+gestures[selection].label]:[])].join(' · '),
+  report:()=>['이동 중 최대 생략 '+peak+'개',paper?'흰 배경':'어두운 배경',edges?'윤곽선 켬':'윤곽선 끔','정지 배율 '+quality.toFixed(2),'이동 배율 '+motionScale.toFixed(2),'GPU 호출 최대 절감 '+(batching?.report()||0)+'회',...(skp?['SKP 조작 감도 이동 '+panInput.value+'% · 확대·축소 '+zoomInput.value+'%']:[])].join(' · '),
   dispose(){closed=true;clearTimeout(settle);stop.abort();controls.removeEventListener('change',moving);pass?.dispose();batching?.dispose();menu(false);trigger.hidden=true}
  }
 }
