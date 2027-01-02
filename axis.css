@@ -385,17 +385,21 @@ aside #areaPreview{padding:10px}
 :is(header,#homeBrand,#busy) strong>svg{flex:none;height:auto;aspect-ratio:1}
 :is(header,#homeBrand,#busy) strong span svg{display:block;width:5.65em;height:auto}
 #homeBrand strong span svg,#busy strong span svg{width:6.45em}
-#panel.settingsMenu #titleBox:before,#updateTitle:before{content:"";display:inline-block;width:1.25em;height:1.25em;vertical-align:-.24em;transform:none;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20108%20108%22%20fill%3D%22%2338EAC5%22%20aria-hidden%3D%22true%22%3E%3Cpath%20pathLength%3D%221%22%20d%3D%22M52%202L4%2030V76L52%20104V82L11%2058L52%2030Z%22%2F%3E%3Cpath%20pathLength%3D%221%22%20d%3D%22M56%202L104%2030V76L86%2087V63L71%2072V95L56%20104V67L88%2049L56%2030Z%22%2F%3E%3Cpath%20pathLength%3D%221%22%20d%3D%22M37%2054L55%2044L58%2062Z%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;margin-right:9px}
+#panel.settingsMenu #titleBox:before,#updateTitle:before{content:"";display:inline-block;width:1.25em;height:1.25em;vertical-align:-.24em;transform:none;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20108%20108%22%3E%3Cpath%20class%3D%22hex%22%20d%3D%22M54%2010L92%2032V76L54%2098L16%2076V32Z%22%20fill%3D%22none%22%20stroke%3D%22%23F6FBFF%22%20stroke-width%3D%227%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis0%22%20d%3D%22M54%2054V24%22%20fill%3D%22none%22%20stroke%3D%22%234BE3C2%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis1%22%20d%3D%22M54%2054L28%2069%22%20fill%3D%22none%22%20stroke%3D%22%236EA0FF%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis2%22%20d%3D%22M54%2054L80%2069%22%20fill%3D%22none%22%20stroke%3D%22%23FFC65C%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2254%22%20cy%3D%2254%22%20r%3D%228%22%20fill%3D%22%23F6FBFF%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;margin-right:9px}
 #axisIntro{display:none}
 #axisIntro.run{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vmin;background:#0B1628;pointer-events:none;animation:leaveBrand .95s ease both}
 #axisIntro .blueprint{width:min(40vmin,204px)}
 .blueprint svg{width:100%;display:block;overflow:visible}
-.blueprint path{fill:none;stroke:#38EAC5;stroke-width:1.4;stroke-dasharray:1;animation:traceWalls .68s cubic-bezier(.3,.1,.2,1) both}
+.blueprint path{fill:none;stroke:#38EAC5;stroke-width:1.4;stroke-linecap:round;stroke-dasharray:1;animation:traceWalls .68s cubic-bezier(.3,.1,.2,1) both}
 .blueprint .guides{stroke:#80c9ef;stroke-width:.45;animation:guideLines .8s ease both}
 .blueprint .walls path:nth-child(2){animation-delay:.06s}
-.blueprint .walls path:last-child{animation-delay:.11s}
+.blueprint .walls path:last-of-type{animation-delay:.11s}
+.blueprint .walls .hex{stroke:#F6FBFF}
+.blueprint .walls .axis1{stroke:#6EA0FF}
+.blueprint .walls .axis2{stroke:#FFC65C}
+.blueprint .walls circle{animation:wordIn .25s ease .4s both}
 #axisIntro>svg{width:min(48vmin,235px);animation:wordIn .34s ease .32s both}
-@keyframes traceWalls{0%{stroke-dashoffset:1;fill:transparent}55%{fill:transparent}100%{stroke-dashoffset:0;fill:#38EAC5;stroke-width:0}}
+@keyframes traceWalls{0%{stroke-dashoffset:1;stroke-width:1.4}55%{stroke-width:1.4}100%{stroke-dashoffset:0;stroke-width:7}}
 @keyframes guideLines{from{stroke-dashoffset:1;opacity:0}45%{stroke-dashoffset:0;opacity:.65}to{opacity:0}}
 @keyframes wordIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes leaveBrand{0%,82%{opacity:1}100%{opacity:0;visibility:hidden}}
