@@ -168,7 +168,11 @@ function select(m,repaint=true){
  say(m+' · '+(m==='이동'?'밀어 이동 · 두 번 탭 확대':m==='면적'?'꼭짓점을 찍고 첫 점을 다시 누르세요':m==='각도'?'꼭짓점 → 첫 방향 → 둘째 방향':m==='자르기'?'교차선까지 없앨 선 끝을 누르세요':tools[2].includes(m)?'대상 선택'+(m==='회전'?' · 중심점 기준':''):'점을 찍으세요 · 자동 스냅'))
 }
 function menu(title,options,action,hint=''){
- panel.classList.remove('measure','diagnosis','startMenu','settingsMenu');titleBox.textContent=title;items.replaceChildren();help.textContent=hint
+ // A popup that redraws itself (a layer switch) stays where it was opened.
+ const kept=panel.dataset.menu===title&&panel.classList.contains('anchored')?[panel.style.left,panel.style.top]:null
+ panel.classList.remove('measure','diagnosis','startMenu','settingsMenu','dressed','anchored');titleBox.textContent=title;items.replaceChildren();help.textContent=hint
+ panel.style.left=panel.style.top='';panel.dataset.menu=title
+ queueMicrotask(()=>{dressMenu(title);if(kept){panel.classList.add('anchored');[panel.style.left,panel.style.top]=kept}})
  for(let t of options){let b=document.createElement('button');b.textContent=t;b.onclick=()=>{panel.close();pulse();action(t)};items.append(b)}
  if(!panel.open)panel.showModal()
 }
@@ -861,10 +865,13 @@ function showFileHome(){
   name.append(meta)
   row.append(badge,name)
   row.onclick=()=>{rememberPreview(badge);pickHomeFile(format,item.uri)}
+  row.dataset.format=format;row.dataset.name=item.name.toLocaleLowerCase('ko')
   homeList.append(row)
   watchThumb(badge,item.uri)
  }
  if(!files.length)homeList.textContent='열어 본 DWG와 SKP 파일이 여기에 표시돼요.'
+ homeFilter.hidden=!files.length
+ filterHome()
 }
 if(window.Device?.recentFiles){
  homeBrand.append(document.querySelector('header strong').cloneNode(true))
@@ -984,6 +991,70 @@ function renderSideMeasure(){
 }
 new MutationObserver(renderSideMeasure).observe(msg,{childList:true,characterData:true,subtree:true})
 renderSideMeasure()
+
+// Icons, groups and short descriptions for the popups. Labels and actions stay as menu() built them.
+const menuGlyphs={"선":"M5 19L19 5M4 20h2M18 4h2","원":"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z","사각형":"M4 6h16v12H4z","문자":"M5 6V4h14v2M12 4v16M9 20h6","폴리선":"M3 18l5-11 7 7 6-9","블록 삽입":"M4 4h7v7H4zM13 13h7v7h-7zM13 8h7M16.5 4.5v7","옮기기":"M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3","복사":"M8 8h12v12H8zM16 8V4H4v12h4","회전":"M20 12a8 8 0 1 1-3-6.2M17 2v4h-4","자르기":"M6 6a3 3 0 1 0 0 .1M6 18a3 3 0 1 0 0 .1M9 8l11 9M9 16l11-9","삭제":"M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15","영역 선택":"M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4","다중 선택":"M3 3h8v8H3zM13 13h8v8h-8zM14 6l2 2 4-4","그립 편집":"M5 5h3v3H5zM16 5h3v3h-3zM5 16h3v3H5zM16 16h3v3h-3zM8 6.5h8M8 17.5h8M6.5 8v8M17.5 8v8","객체 속성":"M4 7h16M4 12h16M4 17h10","붙여넣기":"M9 4h6v3H9zM7 5H5v16h14V5h-2","평행 복사":"M4 18C8 8 16 8 20 18M7 20c3-6 7-6 10 0","연장":"M3 12h12M19 4v16M12 9l3 3-3 3","모깎기":"M4 4v8a8 8 0 0 0 8 8h8","모따기":"M4 4v10l6 6h10","대칭 복사":"M12 2v20M9 7L3 17h6zM15 7l6 10h-6z","축척 변경":"M4 20V10h10v10zM10 4h10v10M14 10l6-6","직사각 배열":"M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z","끝점 늘이기":"M3 12h18M3 8v8M17 8l4 4-4 4","다시 실행":"M15 7l5 5-5 5M20 12H10a6 6 0 0 0-6 6","편집 잠금":"M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3","＋ 현재층 지정 unused":"M12 5v14M5 12h14","현재층 관리":"M4 7h16M4 12h16M4 17h10","점검 메모":"M5 3h14v18H5zM8 8h8M8 12h8M8 16h5","실측 비교":"M2 16L16 2l6 6-14 14zM6 12l3 3M10 8l2 2M14 4l3 3","치수선":"M3 12h18M3 7v10M21 7v10M7 9l-3 3 3 3M17 9l3 3-3 3","화살표":"M5 19L19 5M10 5h9v9","구름 표시":"M7 18a4 4 0 0 1 0-8 5 5 0 0 1 9.5-2A4.5 4.5 0 0 1 17 18z","손그림":"M3 17c3-8 5 4 8-2s4-8 6-5 2 5 4 3","형광펜":"M4 20h16M7 16l9-12 4 3-9 12H7z","기록 목록":"M3 5h2M9 5h12M3 12h2M9 12h12M3 19h2M9 19h12","보고서 CSV":"M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5","표시 숨김":"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z","표시 켜기":"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z","확대":"M12 5v14M5 12h14","축소":"M5 12h14","도곽 맞춤":"M3 5h18v14H3zM7 9h10v6H7z","주요 영역":"M12 2v5M12 17v5M2 12h5M17 12h5M12 12h.01","좌표로 점 입력":"M12 2v5M12 17v5M2 12h5M17 12h5M12 12h.01","측정 소수점":"M2 16L16 2l6 6-14 14zM6 12l3 3M10 8l2 2M14 4l3 3","집중 모드":"M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4","참조 비교":"M2 8l10-5 10 5-10 5zM2 13l10 5 10-5","화면 설정":"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2","즐겨찾기 편집":"M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.2L6.4 20l1.3-6.2L3 9.5l6.3-.7z","거리":"M3 12h18M3 7v10M21 7v10M7 9l-3 3 3 3M17 9l3 3-3 3","JSON":"M6 2h9l5 5v15H6zM14 2v6h6","DXF":"M6 2h9l5 5v15H6zM14 2v6h6","DWG (실험)":"M6 2h9l5 5v15H6zM14 2v6h6","프로젝트 (.fcad)":"M6 2h9l5 5v15H6zM14 2v6h6","원본 그대로 추출":"M6 2h9l5 5v15H6zM14 2v6h6","구조 유지 DWG":"M6 2h9l5 5v15H6zM14 2v6h6"}
+const menuNotes={'프로젝트 (.fcad)':'원본과 편집·측정 기록을 함께 저장','원본 그대로 추출':'편집 내용은 반영되지 않아요','구조 유지 DWG':'원본 구조를 유지한 별도 사본','JSON':'현장 기록과 첨부까지 저장','DXF':'2D 도면 · 현장 기록 제외','DWG (실험)':'2D 도면 · 실험 기능'}
+const editGroups=[['자주 쓰기',['옮기기','복사','회전','자르기','삭제']],['선택',['영역 선택','다중 선택','그립 편집','객체 속성','붙여넣기']],['모양 바꾸기',null]]
+let menuAnchor=null
+bar.addEventListener('click',e=>{menuAnchor=e.target.closest('button');queueMicrotask(()=>setTimeout(()=>menuAnchor=null))},true)
+function dressMenu(title){
+ if(!panel.open||panel.dataset.menu!==title||panel.classList.contains('measure'))return
+ const kind=title.startsWith('현장 ·')?'site':{'그리기':'draw','편집':'edit','레이어':'layers','사본 저장':'save','보기와 정밀 입력':'view','빠른 도구':'quick','작업 시작':'start','설정':'settings','화면 설정':'screen'}[title]
+ if(kind){panel.dataset.kind=kind;panel.classList.add('dressed')}else delete panel.dataset.kind
+ const buttons=[...items.querySelectorAll('button')]
+ for(const b of buttons){
+  const name=b.textContent.replace(/ · (ON|OFF)$/,'').replace(/^(★|최근 ·) /,'')
+  if(kind&&menuGlyphs[name]&&!b.querySelector('svg'))b.prepend(menuIcon(menuGlyphs[name]))
+  if(kind==='save'&&menuNotes[name])b.dataset.note=menuNotes[name]
+  if(kind==='layers'&&/^[●○] /.test(b.textContent)){
+   const on=b.textContent[0]==='●',label=b.textContent.slice(2)
+   b.textContent=label;b.prepend(menuIcon('M12 3 3 8l9 5 9-5zM4 12.5l8 4.5 8-4.5'))
+   b.className='layerRow';b.setAttribute('aria-pressed',on);if(label===layer)b.dataset.note='현재층'
+  }
+ }
+ if(kind==='edit'){
+  const rest=new Set(buttons)
+  for(const [label,names] of editGroups){
+   const group=names?names.map(n=>buttons.find(b=>b.textContent===n)).filter(Boolean):[...rest]
+   items.append(Object.assign(document.createElement('h4'),{textContent:label}),...group)
+   for(const b of group){rest.delete(b);b.dataset.row=names?'five':'four'}
+  }
+ }
+ // On tablets the popup opens beside the toolbar button that asked for it.
+ if(menuAnchor&&matchMedia('(min-width:1000px) and (min-height:600px)').matches&&!document.body.matches('.paired,.focusMode')){
+  const r=menuAnchor.getBoundingClientRect()
+  panel.classList.add('anchored')
+  panel.style.left=Math.round(r.right+16)+'px'
+  panel.style.top=Math.round(Math.max(12,Math.min(r.top-48,innerHeight-panel.offsetHeight-12)))+'px'
+ }
+}
+
+// The save button confirms only after the app has read the copy back and it matched.
+let savedTimer
+window.onCopySaved=()=>{
+ clearTimeout(savedTimer);save.classList.add('saved')
+ savedTimer=setTimeout(()=>save.classList.remove('saved'),1800)
+}
+
+// Search and format filter for the recent list on the file home.
+var homeKind // read by showFileHome() before this line runs
+function filterHome(){
+ const q=homeSearch.value.trim().toLocaleLowerCase('ko')
+ let shown=0,total=0
+ for(const row of homeList.querySelectorAll('button')){
+  total++
+  row.hidden=!((!homeKind||row.dataset.format===homeKind)&&row.dataset.name.includes(q))
+  if(!row.hidden)shown++
+ }
+ homeNone.hidden=!total||shown>0
+}
+homeSearch.oninput=filterHome
+for(const b of homeFilter.querySelectorAll('button'))b.onclick=()=>{
+ homeKind=b.dataset.format
+ for(const other of homeFilter.querySelectorAll('button'))other.setAttribute('aria-pressed',other===b)
+ filterHome()
+}
 
 // Compact and expanded layouts share one set of controls and one drawing surface.
 function updateFileView(){

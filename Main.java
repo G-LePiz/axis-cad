@@ -697,6 +697,7 @@ public class Main extends Activity {
      if(!CopyCheck.matches(in,data)){notice("저장본이 원래 데이터와 다릅니다. 다른 위치에 다시 저장하세요.");return;}
     }catch(Exception ex){notice("저장 후 파일을 다시 읽을 수 없습니다. 사본을 확인하세요.");return;}
     notice("사본 저장 및 파일 대조 완료");
+    runOnUiThread(()->{if(isEditorAvailable())web.evaluateJavascript("window.onCopySaved?.()",null);});
    }).start();
   }
  }

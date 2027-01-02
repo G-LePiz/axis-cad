@@ -444,8 +444,8 @@ body:not(.still) #bar button.on{background:transparent;box-shadow:none}
  #homeHint{grid-area:4/1}
  #homeMore{grid-area:5/1;display:grid;gap:12px;align-self:start;margin-top:14px}
  #fileHome #homeMore button{border:1px solid var(--edge);border-radius:16px;background:#142440;min-height:52px;color:#dceaff}
- #fileHome .recentHeading{grid-area:2/2;margin:0;align-self:center}
- #fileHome #homeList{grid-area:3/2/7/2;align-content:start}
+ #homeRecent{grid-area:2/2/7/2;min-width:0}
+ #fileHome .recentHeading{margin:0 0 10px}
  #fileHome #homeList:not(.tilesView){grid-template-columns:minmax(0,1fr)}
  #fileHome #homeList.tilesView{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
  #fileHome .homeChoices button{grid-template-columns:1fr;padding:22px;min-height:190px;align-content:space-between}
@@ -571,3 +571,69 @@ body.still #updateMeter:indeterminate{animation:none;background-position:50% 0}
 }
 #updateTitle::before{display:none!important}
 #busy strong{margin:0}
+
+/* Recent file search. */
+#homeFilter:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+#homeSearch{flex:1 1 150px;min-width:0;height:46px;padding:0 14px;border:1px solid var(--edge);border-radius:14px;background:#142440;color:#edf5ff;font-size:14px}
+#fileHome #homeFilter button{min-width:52px;border:1px solid var(--edge);border-radius:14px;background:#142440}
+#fileHome #homeFilter button[aria-pressed=true]{background:#123f3b;border-color:#268b88;color:#4be3c2}
+#fileHome #homeList button[hidden]{display:none}
+#homeNone{color:#a3b9d5;font-size:14px}
+
+/* Popups. */
+#panel[open]{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;column-gap:12px}
+#panel #titleBox{grid-area:1/1;align-self:center;margin:0}
+#panel #closeBtn{grid-area:1/2;justify-self:end;width:46px;height:46px;min-height:46px;padding:0;font-size:0;border:0;border-radius:16px;background:#1e2836}
+#panel #closeBtn::after{content:"✕";font-size:17px;color:#edf4ff}
+#panel :is(#items,#help){grid-column:1/-1}
+#panel #items{margin-top:12px}
+#panel.dressed{background:#151d28}
+#panel.dressed #items{gap:6px}
+#panel.dressed #items button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;height:auto;min-height:68px;padding:8px 4px;border:0;border-radius:16px;background:#1e2836;color:#edf4ff;font-size:13px;white-space:normal;word-break:keep-all}
+#panel.dressed #items button svg{width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#panel.dressed #items h4{grid-column:1/-1;margin:8px 2px 0;font-size:12px;color:#a7b6c9}
+#panel:is([data-kind=draw],[data-kind=site],[data-kind=quick]).dressed #items{grid-template-columns:repeat(3,minmax(0,1fr))}
+#panel[data-kind=edit].dressed #items{grid-template-columns:repeat(20,minmax(0,1fr))}
+#panel[data-kind=edit].dressed button[data-row=five]{grid-column:span 4}
+#panel[data-kind=edit].dressed button[data-row=four]{grid-column:span 5}
+#panel:is([data-kind=save],[data-kind=view],[data-kind=screen],[data-kind=settings]).dressed #items{grid-template-columns:minmax(0,1fr)}
+#panel:is([data-kind=save],[data-kind=view],[data-kind=screen],[data-kind=settings]).dressed #items button{flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;padding:8px 14px;text-align:left}
+#panel[data-kind=save].dressed #items button[data-note]{flex-wrap:wrap;position:relative;padding-bottom:26px}
+#panel[data-kind=save].dressed #items button[data-note]::after{content:attr(data-note);position:absolute;left:47px;bottom:9px;font-size:12px;font-weight:400;color:#a7b6c9}
+#panel[data-kind=layers].dressed #items{grid-template-columns:repeat(3,minmax(0,1fr))}
+#panel[data-kind=layers].dressed #items button.layerRow{grid-column:1/-1;flex-direction:row;justify-content:flex-start;gap:12px;min-height:52px;padding:8px 14px;text-align:left;overflow-wrap:anywhere}
+.layerRow::after{content:"";margin-left:auto;flex:none;width:40px;height:24px;border-radius:12px;background:radial-gradient(circle 9px at 12px 50%,#0c131d 95%,transparent) #33425a}
+.layerRow[aria-pressed=true]::after{background:radial-gradient(circle 9px at 28px 50%,#0c131d 95%,transparent) #4be3c2}
+.layerRow[data-note]::before{content:attr(data-note);order:1;font-size:11px;color:#4be3c2}
+@media(min-width:1000px) and (min-height:600px){
+ body:not(.paired):not(.focusMode) dialog#panel.anchored[open]{position:fixed;margin:0;width:380px;height:max-content;max-height:calc(100dvh - 24px);border:1px solid #2b384a;border-radius:24px;animation-name:axisPop;transform-origin:left 30%}
+ body.reverse:not(.paired):not(.focusMode) dialog#panel.anchored[open]{margin:0}
+}
+
+/* Saved confirmation. */
+#save.saved{font-size:0;background:#4be3c2!important;color:#06241f}
+#save.saved>*{display:none}
+#save.saved::after{content:"✓ 저장됨";font-size:13px;font-weight:700}
+
+/* New version bar: one quiet line at the bottom. */
+#releaseBar:not([hidden]){top:auto;bottom:max(96px,env(safe-area-inset-bottom));width:min(560px,calc(100vw - 24px));display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 14px;border-radius:22px;background:#151d28;border-color:#2b384a}
+#releaseBar>div[role=status]{flex:1 1 220px;min-width:0}
+#releaseBar .noticeTitle{justify-content:flex-start;align-items:center}
+#releaseBar .noticeTitle::before{content:"";width:34px;height:34px;flex:none;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20108%20108%22%3E%3Cpath%20class%3D%22hex%22%20d%3D%22M54%2010L92%2032V76L54%2098L16%2076V32Z%22%20fill%3D%22none%22%20stroke%3D%22%23F6FBFF%22%20stroke-width%3D%227%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis0%22%20d%3D%22M54%2054V24%22%20fill%3D%22none%22%20stroke%3D%22%234BE3C2%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis1%22%20d%3D%22M54%2054L28%2069%22%20fill%3D%22none%22%20stroke%3D%22%236EA0FF%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20class%3D%22axis2%22%20d%3D%22M54%2054L80%2069%22%20fill%3D%22none%22%20stroke%3D%22%23FFC65C%22%20stroke-width%3D%229%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2254%22%20cy%3D%2254%22%20r%3D%228%22%20fill%3D%22%23F6FBFF%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat}
+#releaseBar .releaseList{max-height:88px;overflow:auto}
+#releaseBar .noticeActions{flex:1 1 180px;flex-wrap:nowrap}
+@media(min-width:840px) and (min-height:600px){#releaseBar:not([hidden]){bottom:20px}}
+
+/* Folded phone: the toolbar floats over the drawing. */
+@media(max-width:599px) and (min-height:600px){
+ body:not(.paired):not(.focusMode){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+ body:not(.paired):not(.focusMode) header{grid-area:1/1}
+ body:not(.paired):not(.focusMode) #strip{grid-area:2/1}
+ body:not(.paired):not(.focusMode) #stage{grid-area:3/1;--fit-b:104px}
+ body:not(.paired):not(.focusMode) nav{grid-area:3/1;align-self:end;z-index:3;margin:0 8px 8px;padding:6px 4px;gap:0;background:#151d28f2;border:1px solid #2b384a;border-radius:26px;box-shadow:0 10px 30px #0006}
+ body:not(.paired):not(.focusMode) #msg{grid-area:3/1;align-self:start;justify-self:center;z-index:2;margin:8px 12px 0;max-width:calc(100% - 24px);background:#101b2ce6;border-radius:14px;pointer-events:none}
+ body:not(.paired):not(.focusMode) footer{display:none}
+ body:not(.paired):not(.focusMode) #actions{bottom:88px}
+ body:not(.paired):not(.focusMode) :is(#hud,#measureSteps){top:52px}
+ body:not(.paired):not(.focusMode) #measureToast{top:96px}
+}
