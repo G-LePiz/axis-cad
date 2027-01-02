@@ -452,3 +452,73 @@ body:not(.still) #bar button.on{background:transparent;box-shadow:none}
  #fileHome .homeChoices svg{grid-row:auto;width:52px;height:52px}
  #fileHome .homeChoices small{grid-column:auto}
 }
+/* Large screens: the drawing fills the screen, tools float above it. */
+#sideMeasure{display:none}
+@media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body{--panel:max(340px,min(calc(var(--rail) + 120px),36vw))}
+ body:not(.paired):not(.focusMode){display:grid;grid-template-columns:minmax(0,1fr) var(--panel);grid-template-rows:minmax(0,1fr)}
+ body:not(.paired):not(.focusMode) #stage{grid-area:1/1;--fit-l:96px;--fit-t:72px;--fit-b:60px}
+ body:not(.paired):not(.focusMode) header{grid-area:1/1/2/-1;align-self:start;z-index:3;background:transparent;border:0;padding:12px;gap:6px;pointer-events:none}
+ body:not(.paired):not(.focusMode) header>*{pointer-events:auto}
+ body:not(.paired):not(.focusMode) header strong{background:#151d28f2;border:1px solid #2b384a;border-radius:18px;padding:8px 14px;margin-right:auto;pointer-events:none}
+ body:not(.paired):not(.focusMode) header button{min-width:46px;height:46px;background:#151d28f2;border:1px solid #2b384a;border-radius:16px}
+ body:not(.paired):not(.focusMode) header #save{background:linear-gradient(120deg,#3478ff,#205be2);border:0}
+ body:not(.paired):not(.focusMode) nav{grid-area:1/1;align-self:center;justify-self:start;z-index:3;flex-direction:column;width:76px;max-height:calc(100% - 152px);overflow:auto;margin-left:12px;padding:6px;gap:4px;background:#151d28f2;border:1px solid #2b384a;border-radius:26px;box-shadow:0 10px 30px #0006}
+ body:not(.paired):not(.focusMode) nav button{flex:0 0 58px;margin:0;font-size:11px!important}
+ body:not(.paired):not(.focusMode) nav button:nth-child(5){margin:0}
+ body:not(.paired):not(.focusMode) nav button svg{width:22px;height:22px}
+ body:not(.paired):not(.focusMode) #strip{grid-area:1/1;align-self:end;justify-self:start;z-index:3;margin:12px;max-width:calc(100% - 90px);border:1px solid #2b384a;border-radius:18px;overflow:hidden}
+ body:not(.paired):not(.focusMode) #msg{grid-area:1/1;align-self:start;justify-self:center;z-index:2;margin:70px 12px 0;max-width:calc(100% - 24px);background:#101b2ce6;border-radius:14px;pointer-events:none}
+ body:not(.paired):not(.focusMode) footer{display:none}
+ body:not(.paired):not(.focusMode) #hud{top:112px;left:100px}
+ body:not(.paired):not(.focusMode) #measureSteps{top:112px}
+ body:not(.paired):not(.focusMode) #measureToast{top:154px}
+ body:not(.paired):not(.focusMode) aside{display:flex;flex-direction:column;gap:9px;grid-area:1/2;overflow:auto;padding:72px 14px 16px;background:#151d28;border-left:1px solid #2b384a}
+ body:not(.paired):not(.focusMode) aside>*{flex:none}
+ body:not(.paired):not(.focusMode) #railWidth{order:9}
+ body:not(.paired):not(.focusMode):not(.paper) #sideMeasure{display:flex;flex-direction:column;gap:8px}
+ body:not(.paired):not(.focusMode):not(.paper) :is(#sideTools,#sideLog){display:none}
+ body.reverse:not(.paired):not(.focusMode){grid-template-columns:var(--panel) minmax(0,1fr)}
+ body.reverse:not(.paired):not(.focusMode) :is(#stage,nav,#strip,#msg){grid-column:2}
+ body.reverse:not(.paired):not(.focusMode) aside{grid-column:1}
+ body:not(.paired):not(.focusMode) dialog#panel[open]{margin:0 0 0 auto;width:var(--panel);max-width:none;height:100dvh;max-height:100dvh;overflow:auto;border-radius:0;border-width:0 0 0 1px;animation-name:axisSwap}
+ body:not(.paired):not(.focusMode) dialog#panel::backdrop{background:transparent}
+ body.reverse:not(.paired):not(.focusMode) dialog#panel[open]{margin:0 auto 0 0}
+}
+#sideMeasure h3{margin:6px 2px 0;font-size:14px}
+#sideMeasure p{margin:0;font-size:12px;color:#a7b6c9}
+.sideTiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#sideMeasure .sideTiles button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;height:70px;padding:0 2px;font-size:12px;background:#1e2836;border:0}
+#sideMeasure .sideTiles button.on{background:#2f6beb;color:white}
+.sideTiles svg{width:22px;height:22px}
+#sideMeasure #sideAllTools{min-height:46px;background:transparent;border:1px solid #2b384a;color:#4be3c2}
+#sideMeasure .sideResult{display:flex;flex-direction:column;align-items:flex-start;gap:2px;height:auto;padding:9px 12px;background:#1e2836;white-space:normal;text-align:left}
+.sideResult span{font-size:12px;color:#a7b6c9}
+/* Unfolded Galaxy Z Fold: split exactly at the hinge. */
+@media(min-width:840px) and (max-width:999px) and (min-height:600px){
+ body{--panel:50vw}
+ body:not(.paired):not(.focusMode) #railWidth{display:none}
+}
+/* The same fold turned: drawing above the hinge, tools below. */
+@media(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body{--panel:100%}
+ body:not(.paired):not(.focusMode),body.reverse:not(.paired):not(.focusMode){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+ body:not(.paired):not(.focusMode) header{grid-area:1/1}
+ body:not(.paired):not(.focusMode) aside,body.reverse:not(.paired):not(.focusMode) aside{grid-area:2/1;padding-top:14px;border-left:0;border-top:1px solid #2b384a}
+ body.reverse:not(.paired):not(.focusMode) :is(#stage,nav,#strip,#msg){grid-column:1}
+ body:not(.paired):not(.focusMode) #railWidth{display:none}
+ body:not(.paired):not(.focusMode) nav,body.reverse:not(.paired):not(.focusMode) nav{align-self:start;justify-self:center;flex-direction:row;width:auto;max-width:calc(100% - 24px);max-height:none;margin:68px 0 0}
+ body:not(.paired):not(.focusMode) nav button{flex:0 0 68px;height:54px}
+ body:not(.paired):not(.focusMode) #stage{--fit-l:0px;--fit-t:172px}
+ body:not(.paired):not(.focusMode) #msg{margin-top:140px}
+ body:not(.paired):not(.focusMode) :is(#hud,#measureSteps){top:182px;left:auto}
+ body:not(.paired):not(.focusMode) #hud{left:12px}
+ body:not(.paired):not(.focusMode) #measureToast{top:224px}
+ body:not(.paired):not(.focusMode) header strong span{display:none}
+ body:not(.paired):not(.focusMode) dialog#panel[open],body.reverse:not(.paired):not(.focusMode) dialog#panel[open]{margin:auto 0 0;width:100%;height:50dvh;max-height:50dvh;border-width:1px 0 0;animation-name:axisSheet}
+}
+@keyframes axisSwap{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
+/* Left-handed layout: the shortcut dock sits bottom left, so the file strip moves right. */
+@media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px){
+ body.reverse:not(.paired):not(.focusMode) #strip{justify-self:end}
+}

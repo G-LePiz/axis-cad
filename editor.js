@@ -107,7 +107,10 @@ function fit(main=false){
  if(paper){frameBox(paperIndex().extent);draw();return}
  let [left,bottom,right,top]=main?mainExtent:extent
  if(!isFinite(left)){left=bottom=0;right=100;top=50}
- k=.91*Math.min(W/(right-left||1),H/(top-bottom||1));x=(W-(right+left)*k)/2;y=(H+(top+bottom)*k)/2;draw()
+ // Floating controls cover the edges of the stage on large screens; fit the drawing between them.
+ const css=getComputedStyle(stage),inset=name=>parseFloat(css.getPropertyValue(name))||0
+ const l=inset('--fit-l'),t=inset('--fit-t'),w=W-l,h=H-t-inset('--fit-b')
+ k=.91*Math.min(w/(right-left||1),h/(top-bottom||1));x=l+(w-(right+left)*k)/2;y=t+(h+(top+bottom)*k)/2;draw()
 }
 function releaseViewCaches(){
  dropNavigationMap();freeFrame();dropSheet();dropMotionPad()
@@ -955,6 +958,32 @@ function moveToolMark(){
 }
 new MutationObserver(moveToolMark).observe(bar,{subtree:true,attributes:true,attributeFilter:['class']})
 new ResizeObserver(moveToolMark).observe(bar)
+
+// The large-screen panel keeps the everyday measure tools and the latest results in view.
+let sideSignature=''
+function renderSideMeasure(){
+ const recent=records.slice(-3).reverse()
+ const signature=[mode,...recent.map(r=>r.name+describe(r))].join('|')
+ if(signature===sideSignature)return
+ sideSignature=signature
+ const el=(tag,props)=>Object.assign(document.createElement(tag),props)
+ const tools=el('div',{className:'sideTiles'})
+ for(const [i,name] of basicMeasures.entries()){
+  const b=el('button',{textContent:name,onclick:()=>name==='결과 목록'?listResults():select(name)})
+  b.classList.toggle('on',mode===name)
+  addGlyph(b,[0,1,3,glyphs.length-7,8,15][i]);tools.append(b)
+ }
+ const list=recent.map(r=>{
+  const b=el('button',{className:'sideResult',onclick:()=>recordMenu(r)})
+  b.append(el('span',{textContent:r.name}),el('b',{textContent:describe(r)}))
+  return b
+ })
+ sideMeasure.replaceChildren(el('h3',{textContent:'측정'}),tools,
+  el('button',{id:'sideAllTools',textContent:'더보기 · 전체 측정 도구',onclick:measureMenu}),
+  el('h3',{textContent:'최근 결과'}),...(list.length?list:[el('p',{textContent:'아직 측정한 값이 없어요.'})]))
+}
+new MutationObserver(renderSideMeasure).observe(msg,{childList:true,characterData:true,subtree:true})
+renderSideMeasure()
 
 // Compact and expanded layouts share one set of controls and one drawing surface.
 function updateFileView(){
