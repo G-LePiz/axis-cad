@@ -1,6 +1,6 @@
 const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict')
 ;(async()=>{
- const b=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']})
+ const b=await chromium.launch({args:['--no-sandbox']})
  try{
  const p=await b.newPage({offline:true,viewport:{width:1280,height:899},hasTouch:true,isMobile:true,deviceScaleFactor:1})
  const errors=[]
