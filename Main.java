@@ -46,6 +46,36 @@ public class Main extends Activity {
  private volatile String recentChoice="";
  private volatile Uri selectedDocument;
  private final java.util.Map<String,Uri> documentPicks=new java.util.LinkedHashMap<>();
+ private volatile SkpPreparation.Job skpJob;
+ private volatile boolean editorForeground;
+ private int skpRendererPriority;
+ private boolean skpRendererWaived;
+ private boolean skpRendererPinned;
+ private void keepSkpRenderer(boolean keep){
+  if(!isEditorAvailable()||web==null||keep==skpRendererPinned)return;
+  if(keep){
+   skpRendererPriority=web.getRendererRequestedPriority();
+   skpRendererWaived=web.getRendererPriorityWaivedWhenNotVisible();
+   web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT,false);
+  }else web.setRendererPriorityPolicy(skpRendererPriority,skpRendererWaived);
+  skpRendererPinned=keep;
+ }
+ private SkpPreparation.Job skpJob(String id){
+  SkpPreparation.Job job=skpJob;
+  return job!=null&&job.id.equals(id)?job:null;
+ }
+ private synchronized String beginSkp(String token,long size){
+  if(!editorForeground||!isEditorAvailable())return "";
+  if(skpJob!=null)SkpPreparation.stop(skpJob);
+  SkpPreparation.Job job=SkpPreparation.begin(this,documentPicks.get(token),size);
+  skpJob=job;
+  if(job==null)return "";
+  runOnUiThread(()->{if(skpJob==job&&!job.closed){keepSkpRenderer(true);SkpPreparation.ensure(this,job);}});
+  return job.id;
+ }
+ private void reportSkpVisibility(){
+  if(isEditorAvailable())web.evaluateJavascript("window.axisSkpVisibility?.("+editorForeground+")",null);
+ }
  private synchronized String claimDocument(){
   if(selectedDocument==null)return "";
   String id=java.util.UUID.randomUUID().toString();
@@ -326,9 +356,11 @@ public class Main extends Activity {
  }
  protected void onResume(){
   super.onResume();
+  editorForeground=true;reportSkpVisibility();
   if(isEditorAvailable())web.evaluateJavascript("window.axisResume?.()",null);
  }
  protected void onPause(){
+  editorForeground=false;reportSkpVisibility();
   if(web!=null)web.evaluateJavascript("if(typeof flushDraft==='function')flushDraft()",null);
   super.onPause();
  }
@@ -338,6 +370,8 @@ public class Main extends Activity {
    web.evaluateJavascript("window.axisTrim?.()",null);
  }
  protected void onDestroy(){
+  SkpPreparation.Job job=skpJob;
+  if(job!=null){if(isFinishing())SkpPreparation.stop(job);else job.update(-1,"재질 준비 중",false);}
   thumbnails.shutdownNow();
   if(monitor!=null)getWindow().removeOnFrameMetricsAvailableListener(monitor);
   editorGone=true;
@@ -383,6 +417,7 @@ public class Main extends Activity {
   s.setAllowUniversalAccessFromFileURLs(false);
   web.setWebViewClient(new WebViewClient(){
    public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
+    SkpPreparation.stop(skpJob);
     editorGone=true;dialogs.dismiss();frame.removeView(view);view.destroy();callback=null;
     if(!isFinishing()&&!isDestroyed()){
      notice("화면이 종료되어 앱을 다시 엽니다. 설정에서 자동 저장 복구를 선택하세요.");
@@ -450,6 +485,50 @@ public class Main extends Activity {
    @JavascriptInterface public void chooseRecent(String uri){recentChoice=uri==null?"":uri;}
    @JavascriptInterface public String claimFile(){return claimDocument();}
    @JavascriptInterface public void rememberFile(String id,String name,long size){rememberDocument(id,name,size);}
+   @JavascriptInterface public boolean skpForeground(){return editorForeground;}
+   @JavascriptInterface public String beginSkpJob(String token,long size){return beginSkp(token,size);}
+   @JavascriptInterface public boolean skpJobActive(String id){
+    SkpPreparation.Job job=skpJob(id);return job!=null&&!job.closed;
+   }
+   @JavascriptInterface public void stopSkpJob(String id){
+    SkpPreparation.Job job=skpJob(id);
+    if(job!=null){
+     SkpPreparation.stop(job);
+     runOnUiThread(()->{if(skpJob==job)keepSkpRenderer(false);});
+    }
+   }
+   @JavascriptInterface public boolean skpNotificationsAllowed(){
+    return Build.VERSION.SDK_INT<33||checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+   }
+   @JavascriptInterface public void askSkpNotifications(){
+    runOnUiThread(()->{
+     if(editorForeground&&Build.VERSION.SDK_INT>=33&&!skpNotificationsAllowed())
+      requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},89);
+    });
+   }
+   @JavascriptInterface public void skpStage(String id,int percent,String phase,boolean geometry){
+    SkpPreparation.Job job=skpJob(id);
+    if(job!=null&&phase!=null&&phase.length()<=52){
+     boolean wasGeometry=job.geometry;
+     job.update(percent,phase,geometry);
+     if(wasGeometry!=geometry)runOnUiThread(()->{if(skpJob==job&&!job.closed)keepSkpRenderer(geometry);});
+    }
+   }
+   @JavascriptInterface public boolean skpTexture(String id,String key,long local,int method,int packed,int size,long crc,long end,int limit){
+    SkpPreparation.Job job=skpJob(id);
+    if(job==null||key==null||!job.enqueue(key,local,method,packed,size,crc,end,limit))return false;
+    if(editorForeground&&!job.serviceStarted)runOnUiThread(()->SkpPreparation.ensure(Main.this,job));
+    return true;
+   }
+   @JavascriptInterface public int skpTextureSize(String id,String key){
+    SkpPreparation.Job job=skpJob(id);return job==null?-1:job.status(key);
+   }
+   @JavascriptInterface public String skpTexturePart(String id,String key,int offset){
+    SkpPreparation.Job job=skpJob(id);return job==null?"":job.part(key,offset);
+   }
+   @JavascriptInterface public void forgetSkpTexture(String id,String key){
+    SkpPreparation.Job job=skpJob(id);if(job!=null)job.drop(key);
+   }
    @JavascriptInterface public int installedBuild(){return appBuild();}
    @JavascriptInterface public void requestVersion(){requestLaunchNotice();}
    @JavascriptInterface public void openUpdates(int request){runOnUiThread(()->updates.check(request));}

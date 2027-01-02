@@ -552,9 +552,10 @@ function securityCenter(){
   }
   if(t==='업데이트 알림')return updateNoticeSettings()
   if(t==='개인정보 처리방침')return securityText(t,[
-   'AXIS CAD 1.5.0 · 개인용 오프라인 도면 도구',
+   'AXIS CAD 1.8.0 · 개인용 오프라인 도면 도구',
    '도면과 3D 모델은 기기에서 처리합니다. 앱은 도면이나 측정 기록을 개발자 서버에 전송하지 않습니다.',
    '전체 검색을 허용하면 공유 저장소에서 DWG·SKP 이름, 경로, 크기, 수정일과 미리보기를 읽습니다. 직접 선택 모드는 자동 검색을 중단합니다. Android 권한은 파일 권한 관리에서 별도로 해제하세요.',
+   'SKP 백그라운드 준비는 선택한 파일을 기기에서만 읽습니다. 알림 권한은 로딩 진행률과 취소 버튼을 표시하는 데 사용합니다.',
    '최근 파일 정보와 읽기 권한은 최대 12개까지 유지하며 보안 센터에서 지울 수 있습니다. 열기 캐시와 복구본은 설정에서 따로 삭제합니다. 측정 기록과 설정 등은 앱 데이터 삭제 시 지워집니다. 삭제 전 작업을 저장하세요.',
    '시작 시 자동 확인 또는 수동 업데이트 시 GitHub에 접속합니다. GitHub와 파일 전송 서비스는 IP 주소, 요청 시간, 요청한 경로 등 연결 정보를 처리할 수 있습니다. 자동 확인은 설정 → 업데이트 알림에서 끌 수 있습니다.',
    '진단 파일에는 기기 및 도면 정보가 포함될 수 있습니다. 공유 전 내용을 확인하세요. 직접 내보낸 파일은 앱 삭제 후에도 남을 수 있습니다.',
@@ -788,6 +789,7 @@ function saveBytes(ext,bytes){
 }
 
 const fileTokens=new WeakMap()
+window.axisFileToken=f=>fileTokens.get(f)||''
 let homeFormat=''
 function rememberOpened(f){
  const token=fileTokens.get(f)
