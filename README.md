@@ -1,6 +1,6 @@
 ![AXIS CAD](axis-logo.svg)
 
-Android 8 이상에서 도면을 오프라인으로 열고 편집할 수 있습니다. DWG와 DXF는 원본을 보존하고 편집한 도면은 사본으로 저장하세요. SKP 및 GLB는 3D 보기용입니다. 편집·측정 결과는 중요한 현장 작업 전에 원본과 대조하세요.
+Android 12 이상에서 도면을 오프라인으로 열고 편집할 수 있습니다. DWG와 DXF는 원본을 보존하고 편집한 도면은 사본으로 저장하세요. SKP 및 GLB는 3D 보기용입니다. 편집·측정 결과는 중요한 현장 작업 전에 원본과 대조하세요.
 
 ## 설치와 업데이트
 
@@ -30,10 +30,10 @@ Android 8 이상에서 도면을 오프라인으로 열고 편집할 수 있습�
 
 ## 빌드
 
-저장소를 작업 디렉터리 아래 scratch/cad에 체크아웃합니다. JDK 21, Node.js 22, Python 3.12, zip, Android SDK Platform 35, Build Tools 35.0.0이 필요합니다. Eclipse ECJ 3.38.0은 scratch/sdk/ecj.jar에 둡니다. 다운로드 주소와 체크섬은 .github/workflows/android.yml에 있습니다. scratch/cad에서 다음을 실행합니다.
+저장소를 작업 디렉터리 아래 scratch/cad에 체크아웃합니다. JDK 21, Node.js 22, Python 3.12, zip, Android SDK Platform 37.0, Build Tools 35.0.0이 필요합니다. Eclipse ECJ 3.38.0은 scratch/sdk/ecj.jar에 둡니다. 다운로드 주소와 체크섬은 .github/workflows/android.yml에 있습니다. scratch/cad에서 다음을 실행합니다.
 
     export TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-    export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+    export ANDROID_JAR="$ANDROID_HOME/platforms/android-37.0/android.jar"
     npm ci --ignore-scripts
     python3 -m pip install wasmtime==36.0.0
     python3 build.py

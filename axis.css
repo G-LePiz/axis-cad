@@ -400,3 +400,7 @@ aside #areaPreview{padding:10px}
 @keyframes wordIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes leaveBrand{0%,82%{opacity:1}100%{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#axisIntro.run{display:none}}
+
+@media (prefers-reduced-motion:reduce){
+ body *,body *::before,body *::after{transition-duration:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
+}

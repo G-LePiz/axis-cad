@@ -64,8 +64,10 @@ document.addEventListener('keydown',e=>{
  }else if(key==='f')fit()
  else if(!paper&&['l','d'].includes(key))select(key==='l'?'선':'거리')
 })
-function pulse(){
- if(deskState.haptic)window.Device?.pulse?.()
+function pulse(snap=false){
+ if(!deskState.haptic)return
+ if(snap===true&&window.Device?.snapPulse)Device.snapPulse()
+ else window.Device?.pulse?.()
 }
 function runTool(m){
  if(m==='다시 실행')return back(true)

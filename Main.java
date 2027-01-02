@@ -196,22 +196,13 @@ public class Main extends Activity {
   return null;
  }
  private boolean storageAllowed(){
-  if(Build.VERSION.SDK_INT>=30)return Environment.isExternalStorageManager();
-  return checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==0;
+  return Environment.isExternalStorageManager();
  }
  private void askStorage(){
-  if(Build.VERSION.SDK_INT<30){
-   requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},88);
-   return;
-  }
   try{
    startActivityForResult(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
      Uri.parse("package:"+getPackageName())),88);
   }catch(RuntimeException e){notice("설정에서 AXIS CAD의 모든 파일 접근 권한을 확인하세요.");}
- }
- public void onRequestPermissionsResult(int code,String[] names,int[] results){
-  super.onRequestPermissionsResult(code,names,results);
-  if(code==88&&isEditorAvailable())web.evaluateJavascript("refreshLibrary()",null);
  }
  private void scanStorage(String format,int request){
   scanGeneration=request;
@@ -310,8 +301,18 @@ public class Main extends Activity {
   return String.format(java.util.Locale.ROOT,"Android 창 프레임 %d개 · P95 %.1f ms · 최대 %.1f ms",n,sorted[(n*95+99)/100-1]/1e6,sorted[n-1]/1e6);
  }
  public boolean dispatchTouchEvent(android.view.MotionEvent e){
-  if(e.getActionMasked()==android.view.MotionEvent.ACTION_MOVE)touchUntil=SystemClock.uptimeMillis()+160;
+  int action=e.getActionMasked();
+  if(Build.VERSION.SDK_INT>=36&&web!=null&&isEditorAvailable()){
+   if(action==android.view.MotionEvent.ACTION_DOWN)web.setRequestedFrameRate(android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+   if(action==android.view.MotionEvent.ACTION_UP||action==android.view.MotionEvent.ACTION_CANCEL)
+    web.setRequestedFrameRate(android.view.View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT);
+  }
+  if(action==android.view.MotionEvent.ACTION_MOVE)touchUntil=SystemClock.uptimeMillis()+160;
   return super.dispatchTouchEvent(e);
+ }
+ protected void onResume(){
+  super.onResume();
+  if(isEditorAvailable())web.evaluateJavascript("window.axisResume?.()",null);
  }
  protected void onPause(){
   if(web!=null)web.evaluateJavascript("if(typeof flushDraft==='function')flushDraft()",null);
@@ -319,8 +320,8 @@ public class Main extends Activity {
  }
  public void onTrimMemory(int level){
   super.onTrimMemory(level);
-  if(web!=null && level>=ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
-   web.evaluateJavascript("if(typeof freeFrame==='function'){dropNavigationMap();freeFrame();dropSheet();memoryHint=0;if(motionPad){dropMotionPad();requestDraw()}}",null);
+  if(isEditorAvailable() && level>=ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+   web.evaluateJavascript("window.axisTrim?.()",null);
  }
  protected void onDestroy(){
   thumbnails.shutdownNow();
@@ -334,10 +335,13 @@ public class Main extends Activity {
  public void onConfigurationChanged(android.content.res.Configuration config){
   super.onConfigurationChanged(config);
   dialogs.resize();
+  if(web!=null&&isEditorAvailable())web.requestApplyInsets();
  }
  public void onCreate(Bundle state){
   super.onCreate(state);
   web=new WebView(this);
+  if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::handleBack);
   android.content.pm.PackageInfo pkg=WebView.getCurrentWebViewPackage();
   if(pkg!=null)webVersion=pkg.versionName;
   android.widget.FrameLayout frame=new android.widget.FrameLayout(this);
@@ -416,7 +420,18 @@ public class Main extends Activity {
    @JavascriptInterface public void downloadUpdate(int request){runOnUiThread(()->updates.download(request));}
    @JavascriptInterface public void openUpdateSettings(int request){runOnUiThread(()->updates.openSettings(request));}
    @JavascriptInterface public void cancelUpdate(int request){runOnUiThread(()->updates.cancel(request));}
-   @JavascriptInterface public void pulse(){runOnUiThread(()->web.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP));}
+   private long lastFeedback;
+   @JavascriptInterface public void pulse(){feedback(false);}
+   @JavascriptInterface public void snapPulse(){feedback(true);}
+   private void feedback(boolean snap){
+    runOnUiThread(()->{
+     long now=SystemClock.uptimeMillis();
+     if(!isEditorAvailable()||!web.hasWindowFocus()||now-lastFeedback<45)return;
+     lastFeedback=now;
+     web.performHapticFeedback(snap?android.view.HapticFeedbackConstants.CONFIRM:
+       android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+    });
+   }
    @JavascriptInterface public void choosePdf(int page){
     if(page<1)return;
     runOnUiThread(()->{
@@ -578,7 +593,8 @@ public class Main extends Activity {
     web.evaluateJavascript("flushDraft().then(()=>DeviceExit.closeApp())",null);
   });
  }
- public void onBackPressed(){
+ public void onBackPressed(){handleBack();}
+ private void handleBack(){
   if(dialogs.dismiss()||!isEditorAvailable())return;
   web.evaluateJavascript("window.handleAndroidBack?.()",null);
  }

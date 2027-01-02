@@ -109,10 +109,38 @@ function fit(main=false){
  if(!isFinite(left)){left=bottom=0;right=100;top=50}
  k=.91*Math.min(W/(right-left||1),H/(top-bottom||1));x=(W-(right+left)*k)/2;y=(H+(top+bottom)*k)/2;draw()
 }
-new ResizeObserver(()=>{
- let w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return
- loupe.hidden=true;let first=!W,d=Math.min(4,devicePixelRatio,Math.sqrt((memoryHint!=null&&memoryHint<768?3200000:7500000)/(w*h)));x+=(w-W)/2;y+=(h-H)/2;W=w;H=h;c.width=Math.round(w*d);c.height=Math.round(h*d);g.scale(c.width/w,c.height/h);resetGesture();if(first||autoFit)fit(overview);else draw()
-}).observe(stage)
+function releaseViewCaches(){
+ dropNavigationMap();freeFrame();dropSheet();dropMotionPad()
+}
+function resizeDrawing(){
+ const w=stage.clientWidth,h=stage.clientHeight
+ if(!w||!h)return
+ const limit=memoryHint!=null&&memoryHint<768?3200000:7500000
+ const d=Math.min(4,devicePixelRatio,Math.sqrt(limit/(w*h)))
+ const cw=Math.round(w*d),ch=Math.round(h*d)
+ if(W===w&&H===h&&c.width===cw&&c.height===ch)return
+ const first=!W
+ loupe.hidden=true
+ if(!first)releaseViewCaches()
+ x+=(w-W)/2;y+=(h-H)/2;W=w;H=h
+ if(c.width!==cw)c.width=cw
+ if(c.height!==ch)c.height=ch
+ g.setTransform(cw/w,0,0,ch/h,0,0)
+ resetGesture()
+ if(first||autoFit)fit(overview);else draw()
+}
+let resizeTick=0
+function scheduleDrawingResize(){
+ if(!resizeTick)resizeTick=requestAnimationFrame(()=>{resizeTick=0;resizeDrawing()})
+}
+window.axisTrim=()=>{
+ memoryHint=0
+ releaseViewCaches()
+ if(!document.hidden){scheduleDrawingResize();requestDraw()}
+}
+window.axisResume=()=>{measureMemory();scheduleDrawingResize();requestDraw()}
+new ResizeObserver(scheduleDrawingResize).observe(stage)
+window.addEventListener('resize',scheduleDrawingResize)
 function zoom(f,p=[W/2,H/2],q=p){
  settleMeasurementInput()
  if(f!==1||dist(p,q)>.01)autoFit=false;let z=Math.max(1e-10,Math.min(1e10,k*f));[x,y]=add(q,mul(sub([x,y],p),z/k));k=z;if(touches.size)movingView();else requestDraw()}

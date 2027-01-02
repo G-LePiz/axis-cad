@@ -870,7 +870,7 @@ function magneticHit(raw,hold=null){
     (!name||dist(lock.q,p)*scale<=dist(q,p)*scale+6)){q=lock.q;name=lock.name}
  if(hold){
   if(name&&(!lock||lock.name!==name||dist(lock.q,q)*scale>.5)&&(!hold.feedback||performance.now()-hold.feedback>100)){
-   pulse();hold.feedback=performance.now()
+   pulse(true);hold.feedback=performance.now()
   }
   hold.lock=name?{q,name,v}:null
  }
@@ -895,7 +895,7 @@ function commitMagnet(raw,hit,held=false){
  if(!hit)return say('측정 가능한 같은 평면 뷰 안에서 선택하세요')
  function apply(h){
   snapName=h.name
-  if(h.name&&!held)pulse()
+  if(h.name&&!held)pulse(true)
   if(paper)return paperTap(raw,false,h)
   if(correction)return correctPoint(h.q)
   return measureTap(raw,h.q,false,hit.options)
