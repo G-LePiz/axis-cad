@@ -36,7 +36,7 @@ function open(file,textures=true,bypass=false){
  cleanup()
  const key=historyKey(file)
  const started=performance.now()
- const diag=['AXIS CAD 0.95.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
+ const diag=['AXIS CAD 0.99.0 · 3D',file.name.toLowerCase().endsWith('.skp')?'SKP':'GLB',file.size+' bytes',navigator.userAgent]
  let version='확인 중',outcome='처리 중'
  file.slice(0,128).arrayBuffer().then(b=>{
  const h=new TextDecoder('utf-16le').decode(b)
@@ -318,7 +318,7 @@ function open(file,textures=true,bypass=false){
   if(canCache){
    const sample=await key
    if(sample&&active()){
-    const tier='095/'+(!textures?'fast':tight?'small':fine?'fine':large?'direct':'normal')
+    const tier='099/'+(!textures?'fast':tight?'small':fine?'fine':large?'direct':'normal')
     cacheID='skp/'+tier+'/'+sample
     materialStore=imageStore()
     const info=await cache.get(cacheID,true)

@@ -1,28 +1,68 @@
 import {packScene} from './direct.js'
 import {compact} from './compact.js'
 import {axisPalette,axisUnused,axisScene,buildInstancedScene,toInstancedGLB} from '../out/tagged.mjs'
+const MiB=1048576
+const axisStage=stage=>self.postMessage({stage})
+const elapsed=start=>Math.round(performance.now()-start)+' ms'
+
+async function inspectReferences(model, budget){
+ const start=performance.now()
+ axisStage('구성요소 참조 사전 확인')
+ try{
+  const unused=await axisUnused(model.open(),axisStage,budget)
+  axisStage('구성요소 참조 확인 '+elapsed(start)+' · '+(unused?'생략 가능 '+unused.size+'개':'모든 정의 보존'))
+  return unused
+ }catch(e){
+  if(e.message!=='ambiguous')throw e
+  axisStage('구성요소 참조가 모호해 모든 정의 보존 · '+elapsed(start))
+  return null
+ }
+}
+
 self.onmessage=async({data:{file,textures,available,recovery,fine}})=>{
+ let inspected=false
  try{
  const skp=/\.skp$/i.test(file.name)
- const axisStage=stage=>self.postMessage({stage})
- const defer=skp&&textures&&(file.size>24*1048576||available!=null&&available<1024)
- let part=skp&&(!textures||defer)?await compact(file,axisStage,32*1048576,defer):null
+ const defer=skp&&textures&&(file.size>24*MiB||available!=null&&available<1024)
+ const part=skp&&(!textures||defer)?await compact(file,axisStage,32*MiB,defer):null
  const axisBudget=available==null?3000000:Math.max(750000,Math.min(6000000,available*1500))
+ const model=part?.model
  let axisOmit
- if(recovery&&part?.axisStream){
-  axisStage('경량 복구 · 구성요소 참조 확인')
-  try{axisOmit=await axisUnused(part.axisStream,axisStage,axisBudget)}
-  catch(e){if(e.message!=='ambiguous')throw e}
-  part=await compact(file,axisStage,32*1048576,false)
+ // The internal archive size matters more than the compressed file size.
+ const preflight=model&&(recovery||model.size>=256*MiB||
+  model.size>=96*MiB&&available!=null&&available<1024)
+ if(preflight){
+  inspected=true
+  axisStage('대용량 SKP · 사용 정의 우선 판독')
+  axisOmit=await inspectReferences(model,axisBudget)
  }
  const data=part?.head||await file.arrayBuffer()
  let hidden=[],pages=[]
  let result=data,missing=0
- if(/\.skp$/i.test(file.name)){
- self.postMessage({stage:'SketchUp 모델 해석 중'})
- const options={axisOmit,includeHidden:false,includeCurveSets:false,axisEntries:part?.entries,axisStream:part?.axisStream,axisStage,axisBudget}
- if(part?.axisStream)axisStage('순차 판독 · 형상 예산 '+axisBudget.toLocaleString()+'개')
- const scene=part?.axisStream?await axisScene(data,options):buildInstancedScene(data,options)
+ if(skp){
+ const options={includeHidden:false,includeCurveSets:false,axisEntries:part?.entries,axisStage,axisBudget}
+ async function readScene(){
+  const start=performance.now()
+  axisStage('SketchUp 모델 해석 중')
+  if(model)axisStage('순차 판독 · 형상 예산 '+axisBudget.toLocaleString()+'개')
+  const scene=model
+   ?await axisScene(data,{...options,axisOmit,axisStream:model.open()})
+   :buildInstancedScene(data,options)
+  axisStage('형상 변환 '+elapsed(start))
+  return scene
+ }
+ let scene
+ const firstError=await readScene().then(value=>{scene=value;return null},error=>error)
+ // Retry with the same ZIP directory, validated offsets and material XML.
+ // Release the first parser's temporary geometry before starting another pass.
+ if(firstError){
+  if(!model||inspected||firstError.message!=='complex')throw firstError
+  inspected=true
+  axisStage('형상 보호 한도 · ZIP 준비 결과 재사용')
+  axisOmit=await inspectReferences(model,axisBudget)
+  if(!axisOmit?.size)throw firstError
+  scene=await readScene()
+ }
  if(!scene.meshResources.length)throw Error('empty')
  pages=scene.pages||[]
  hidden=Object.keys(scene.layerHidden).filter(t=>scene.layerHidden[t])
@@ -58,6 +98,6 @@ self.onmessage=async({data:{file,textures,available,recovery,fine}})=>{
  ['empty','표시할 3D 면이 없습니다.'],
  ['outside','모든 리소스가 내장된 GLB를 선택하세요.']
  ])
- self.postMessage({recoverable:e.message==="complex"||e instanceof RangeError,error:errors.get(e.message)||(e instanceof RangeError?'모델 처리 중 메모리 또는 배열 크기 한도를 초과했습니다.':'모델을 읽지 못했습니다. 손상 여부와 SKP 버전을 확인하세요.')})
+ self.postMessage({recoverable:!inspected&&(e.message==="complex"||e instanceof RangeError),error:errors.get(e.message)||(e instanceof RangeError?'모델 처리 중 메모리 또는 배열 크기 한도를 초과했습니다.':'모델을 읽지 못했습니다. 손상 여부와 SKP 버전을 확인하세요.')})
  }
 }

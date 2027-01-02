@@ -43,7 +43,7 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  const dir=await read(at,len),decoder=new TextDecoder(),entries=Object.create(null)
  const selected=[]
  let skipped=0
- let axisStream,meta=0
+ let model,meta=0
  let total=0,bytes=0,found=false
  for(let i=0,q=0;i<count;i++){
  if(dir.getUint32(q,true)!==0x02014b50)invalid()
@@ -81,17 +81,51 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  }
  if(!found)invalid()
  stage('경량 판독 · 선택 항목 '+(bytes/MiB).toFixed(2)+' MiB · 압축 해제 '+(total/MiB).toFixed(2)+' MiB')
- // Keep inflation sequential, prefetch only bounded groups of header reads.
- let headers
- for(let i=0;i<selected.length;i++){
- if(i%8===0)headers=await Promise.all(selected.slice(i,i+8).map(e=>read(e.local,30)))
- const {local,name,main,packed,size,crc,method}=selected[i]
- const h=headers[i%8]
- if(h.getUint32(0,true)!==0x04034b50||h.getUint16(8,true)!==method)invalid()
- const off=local+30+h.getUint16(26,true)+h.getUint16(28,true)
- if(off+packed>at)invalid()
- const blob=file.slice(off,off+packed)
- async function* inflate(){
+ // Nearby ZIP entries share one bounded file read. Some Android document
+ // providers have a high cost for each independent seek.
+ const batchLimit=512*1024,gapLimit=16*1024
+ selected.sort((a,b)=>a.local-b.local)
+ const prepStart=performance.now()
+ let reads=0
+ for(let i=0;i<selected.length;){
+  const first=selected[i]
+  let end=first.local+30,stop=i+1
+  if(!first.main&&first.packed<batchLimit/2){
+   end=Math.min(at,first.local+30+131070+first.packed)
+   while(stop<selected.length){
+    const next=selected[stop]
+    const nextEnd=Math.min(at,next.local+30+131070+next.packed)
+    if(next.main||next.local>end+gapLimit||nextEnd-first.local>batchLimit)break
+    end=Math.max(end,nextEnd);stop++
+   }
+  }
+  const batch=await read(first.local,end-first.local)
+  reads++
+  for(;i<stop;i++){
+   const {local,name,main,packed,size,crc,method}=selected[i]
+   const index=local-first.local
+   if(batch.getUint32(index,true)!==0x04034b50||batch.getUint16(index+8,true)!==method)invalid()
+   const off=local+30+batch.getUint16(index+26,true)+batch.getUint16(index+28,true)
+   if(off+packed>at)invalid()
+   const input=off+packed<=end&&!main
+    ?new Blob([new Uint8Array(batch.buffer,off-first.local,packed)])
+    :file.slice(off,off+packed)
+   if(main&&size>threshold){
+    model={size,open:()=>({size,chunks:inflate(input,{main,packed,size,crc,method})})}
+    continue
+   }
+   const buf=new Uint8Array(size)
+   let pos=0
+   for await(const chunk of inflate(input,{main,packed,size,crc,method})){
+    buf.set(chunk,pos);pos+=chunk.length
+   }
+   entries[name]=buf
+  }
+ }
+ stage('재질·메타데이터 준비 '+Math.round(performance.now()-prepStart)+' ms · '+selected.length+'개 항목 · 헤더 읽기 '+reads+'회')
+ return {head:head.buffer,entries,model,skipped}
+
+ async function* inflate(blob,{main,packed,size,crc,method}){
  // Highly compressed entries can inflate hundreds of MiB in one browser
  // callback. Feed small input windows under downstream backpressure.
  let input=blob.stream()
@@ -131,16 +165,6 @@ export async function compact(file,stage=()=>{},threshold=32*MiB,images=false){
  if((~hash>>>0)!==crc)throw Error('crc')
  }finally{await reader.cancel().catch(()=>{})}
  }
- if(main&&size>threshold){
- axisStream={size,chunks:inflate()}
- }else{
- const buf=new Uint8Array(size)
- let pos=0
- for await(const chunk of inflate()){buf.set(chunk,pos);pos+=chunk.length}
- entries[name]=buf
- }
- }
- return {head:head.buffer,entries,bytes,total,axisStream,skipped}
 }
 
 // Validate dimensions before asking Android to decode a single bounded texture.

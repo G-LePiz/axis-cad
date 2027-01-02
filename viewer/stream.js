@@ -62,10 +62,14 @@ async function* axisRecords(source,root,options){
     yield* walk(stop,tag==='F601'?root:builder,keep,depth+1)
    }else{
     if(builder&&geometry.has(tag)&&(builder.axisSkip||scan&&tag!=='6419')){
-     await take(n,true);continue
+     const skippedBytes=take(n,true)
+     if(skippedBytes)await skippedBytes
+     continue
     }
     if(!builder&&!keep&&!CONTAINER_TAGS.has(tag)&&!leaves.has(tag)){
-     await take(n,true);continue
+     const skippedBytes=take(n,true)
+     if(skippedBytes)await skippedBytes
+     continue
     }
     if(n>16*1048576){
      // Unrecognized opaque records have no children for OpenSKP to visit.
@@ -112,14 +116,14 @@ export async function axisUnused(source,axisStage,axisBudget){
  const options={axisStage,axisBudget,axisScan:defs,includeCurveSets:false}
  for await(const node of axisRecords(source,root,options)){
   // An opaque top-level instance/definition could contain other references.
-  if(findChildTag([node.node],'6419')||findChildTag([node.node],'7C15'))return new Set()
+  if(findChildTag([node.node],'6419')||findChildTag([node.node],'7C15'))return null
  }
  const pending=root.instances.map(i=>i.refIdx),used=new Set()
  while(pending.length){
   const id=pending.pop()
   if(used.has(id))continue
   const def=defs.get(id)
-  if(!def)return new Set()
+  if(!def)return null
   used.add(id)
   for(const ref of def.refs)pending.push(ref)
  }
