@@ -26,8 +26,10 @@ function installedChanges(){
 let updateRequestSequence=0
 let activeUpdateRequest=0
 let updatePhase=''
+let updateBytes=0
 
 function showUpdateScreen(title,message,{cancel='취소',action='',progress=false}={}){
+ updateDialog.dataset.phase=updatePhase
  updateTitle.textContent=title
  updateMessage.textContent=message
  updateMessage.hidden=!message
@@ -101,6 +103,7 @@ function onUpdateState(request,phase,...details){
   case 'confirm': {
    const [version,bytes,notes,metered]=details
    const size=(bytes/1000000).toFixed(1)
+   updateBytes=bytes
    showUpdateScreen('AXIS CAD '+version,'GitHub Releases · '+size+' MB',{cancel:'나중에',action:'다운로드'})
    renderChangeList(updateChanges,notes)
    updateDataNotice.hidden=!metered
@@ -117,6 +120,7 @@ function onUpdateState(request,phase,...details){
    }
    updateMeter.value=percent
    updatePercent.textContent=percent+'%'
+   updatePercent.dataset.size=updateBytes?(updateBytes*percent/1e8).toFixed(1)+' / '+(updateBytes/1e6).toFixed(1)+' MB':''
    if(percent===100)updateTitle.textContent='설치 파일 확인 중'
    break
   }

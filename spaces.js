@@ -1,7 +1,9 @@
 let project=null,paper=null,modelView=null,currentScene=null,frozen=null,useColors=true,showFills=true
 async function loadStage(value,text){
  if(!busy.open)return
- percent.value=value;stepName.textContent=text+' · '+value+'%'
+ percent.value=value;stepName.textContent=text;percentText.textContent=value+'%'
+ const step=value<15?0:value<90?1:2
+ Array.from(busySteps.children).forEach((li,i)=>li.className=i<step||value===100?'done':i===step?'now':'')
  const now=performance.now(),stage=text.split(' · ')[0]
  if(telemetry.opening&&telemetry.opening.at(-1)?.[0]!==stage)telemetry.opening.push([stage,Math.round(now-telemetry.started)])
  // One yield per batch. A double animation frame for every 65 ms

@@ -522,3 +522,52 @@ body:not(.still) #bar button.on{background:transparent;box-shadow:none}
 @media(min-width:840px) and (min-height:600px),(min-width:640px) and (max-width:759px) and (min-height:860px){
  body.reverse:not(.paired):not(.focusMode) #strip{justify-self:end}
 }
+
+/* Update and opening cards. */
+#updateDialog,#busy{background:#151d28;border:1px solid #2b384a;border-radius:28px}
+#updateDialog .updateDialogBody{padding:24px 24px 12px;text-align:center}
+#updateMark{position:relative;width:64px;height:64px;margin:0 auto 14px}
+#updateMark svg{width:100%;height:100%}
+#updateMark i{display:none;width:64px;height:64px;border-radius:50%;place-items:center;font:700 30px/64px system-ui;font-style:normal}
+#updateDialog:is([data-phase=current],[data-phase=error],[data-phase=permission],[data-phase=settings]) #updateMark svg{display:none}
+#updateDialog:is([data-phase=current],[data-phase=error],[data-phase=permission],[data-phase=settings]) #updateMark i{display:block}
+#updateDialog[data-phase=current] #updateMark i{background:#123f3b;color:#4be3c2}
+#updateDialog[data-phase=current] #updateMark i::before{content:"✓"}
+#updateDialog[data-phase=error] #updateMark i{background:#3d201c;color:#ffb4a4}
+#updateDialog[data-phase=error] #updateMark i::before{content:"!"}
+#updateDialog:is([data-phase=permission],[data-phase=settings]) #updateMark i{background:#3a2c0c;color:#ffdda0}
+#updateDialog:is([data-phase=permission],[data-phase=settings]) #updateMark i::before{content:"?"}
+#updateChanges:not([hidden]){text-align:left;padding:12px;border-radius:18px;background:#1e2836}
+#updateChanges li>span{flex:none;white-space:nowrap}
+#updateDialog #updateProgress:not([hidden]){flex-direction:column;gap:8px}
+#updatePercent{order:-1;align-self:stretch;display:flex;align-items:baseline;justify-content:space-between;font-size:32px;font-weight:800;color:#edf4ff}
+#updatePercent::after{content:attr(data-size);font-size:13px;font-weight:400;color:#a7b6c9}
+#updateMeter,#busy progress{-webkit-appearance:none;appearance:none;width:100%;height:10px;border:0;border-radius:8px;overflow:hidden;background:#263449}
+#updateMeter::-webkit-progress-bar,#busy progress::-webkit-progress-bar{background:#263449}
+#updateMeter::-webkit-progress-value,#busy progress::-webkit-progress-value{background:linear-gradient(90deg,#3478ff,#4be3c2);border-radius:8px}
+#updateMeter:indeterminate{background:linear-gradient(90deg,transparent,#3478ff,#4be3c2,transparent) 0 0/45% 100% no-repeat #263449;animation:axisFlow 1.4s linear infinite}
+#updateMeter:indeterminate::-webkit-progress-bar{background:transparent}
+@keyframes axisFlow{from{background-position:-85% 0}to{background-position:185% 0}}
+body.still #updateMeter:indeterminate{animation:none;background-position:50% 0}
+.updateDialogActions{border:0!important;padding:8px 24px 22px!important}
+.updateDialogActions button{flex:1;border-radius:16px;min-height:52px!important}
+#updatePrimary:not([hidden]){flex:1.6}
+#busy{width:min(420px,calc(100% - 24px));padding:24px;text-align:center}
+#busy[open]{display:flex;flex-direction:column;gap:12px}
+#busy strong{justify-content:center}
+#busy h3{margin:0}
+#busy .openingPreview{margin:0 auto;width:100%}
+#percentText{font-size:20px;font-weight:800;color:#edf4ff}
+#busySteps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0;padding:0;list-style:none}
+#busySteps li{padding:8px 2px;border-radius:12px;background:#1e2836;color:#a7b6c9;font-size:12px}
+#busySteps li:is(.now,.done){background:#123f3b;color:#4be3c2}
+#busySteps li.done::before{content:"✓ "}
+/* Unfolded fold: keep cards clear of the hinge. */
+@media(min-width:840px) and (max-width:999px) and (min-height:600px){
+ #busy,#updateDialog{margin:auto 24px auto auto;width:calc(50vw - 48px)}
+}
+@media(min-width:640px) and (max-width:759px) and (min-height:860px){
+ #busy,#updateDialog{margin:auto auto 24px;max-height:calc(50dvh - 48px)}
+}
+#updateTitle::before{display:none!important}
+#busy strong{margin:0}
